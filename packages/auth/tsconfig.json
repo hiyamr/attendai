@@ -1,0 +1,6 @@
+{
+	"extends": "@attendai/config/tsconfig.base.json",
+	"compilerOptions": {
+		"noEmit": true
+	}
+}

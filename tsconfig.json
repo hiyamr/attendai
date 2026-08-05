@@ -1,0 +1,3 @@
+{
+	"extends": "@attendai/config/tsconfig.base.json"
+}

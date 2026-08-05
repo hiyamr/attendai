@@ -1,0 +1,40 @@
+{
+	"name": "attendai",
+	"private": true,
+	"workspaces": [
+		"apps/*",
+		"packages/*"
+	],
+	"type": "module",
+	"scripts": {
+		"dev": "turbo run dev",
+		"build": "turbo run build",
+		"check-types": "turbo run check-types",
+		"dev:web": "turbo run dev -F web --",
+		"db:push": "turbo run db:push -F @attendai/db --",
+		"db:studio": "turbo run db:studio -F @attendai/db --",
+		"db:generate": "turbo run db:generate -F @attendai/db --",
+		"db:migrate": "turbo run db:migrate -F @attendai/db --",
+		"db:start": "turbo run db:start -F @attendai/db --",
+		"db:watch": "turbo run db:watch -F @attendai/db --",
+		"db:stop": "turbo run db:stop -F @attendai/db --",
+		"db:down": "turbo run db:down -F @attendai/db --",
+		"env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
+		"postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
+		"auth:generate": "cd apps/web && pnpm run auth:generate",
+		"check": "biome check --write ."
+	},
+	"dependencies": {
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@attendai/config": "workspace:*",
+		"@biomejs/biome": "^2.6.7",
+		"@types/node": "catalog:",
+		"lefthook": "^2.2.2",
+		"turbo": "^2.11.11",
+		"typescript": "catalog:",
+		"varlock": "catalog:"
+	},
+	"packageManager": "pnpm@12.23.0"
+}

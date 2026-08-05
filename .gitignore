@@ -1,0 +1,73 @@
+# Dependencies
+node_modules
+.pnp
+.pnp.js
+
+# Build outputs
+dist
+build
+.next
+out
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment and secrets
+.env
+.env.*
+!.env.schema
+!.env.example
+*.pem
+*.key
+
+# Local databases and application state
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+
+# Python
+.venv
+__pycache__
+*.py[cod]
+.pytest_cache
+.mypy_cache
+.ruff_cache
+.coverage
+htmlcov
+
+# Vision service local data
+services/vision/models/*.onnx
+services/vision/data
+
+# Testing artefacts
+coverage
+.nyc_output
+playwright-report
+test-results
+blob-report
+e2e/.auth
+*.png.tmp
+
+# Logs
+logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Tooling caches
+.turbo
+.cache
+tmp
+temp
+
+# Editors and operating system files
+.vscode/*
+!.vscode/extensions.json
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
