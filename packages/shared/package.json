@@ -1,0 +1,24 @@
+{
+	"name": "@attendai/shared",
+	"version": "0.0.0",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts",
+		"./*": "./src/*.ts"
+	},
+	"scripts": {
+		"check-types": "tsc --noEmit",
+		"test": "vitest run"
+	},
+	"dependencies": {
+		"@date-fns/tz": "^1.5.0",
+		"date-fns": "^4.4.0",
+		"zod": "catalog:"
+	},
+	"devDependencies": {
+		"@attendai/config": "workspace:*",
+		"typescript": "catalog:",
+		"vitest": "^5.1.2"
+	}
+}
