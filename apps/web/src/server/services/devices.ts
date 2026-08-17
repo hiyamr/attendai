@@ -1,0 +1,946 @@
+import {
+	attendanceEvent,
+	auditLog,
+	classSession,
+	device,
+	deviceGrant,
+	deviceGroup,
+	devicePairingCode,
+	deviceRecoveryCode,
+	group,
+	groupTutor,
+	member,
+	memberKioskPin,
+	organization,
+	sessionAttendee,
+	student,
+	studentEnrolment,
+	studentPin,
+	user,
+} from "@attendai/db/schema";
+import { displayName, lateAfter } from "@attendai/shared/attendance";
+import type {
+	DeviceEvent,
+	ElevationPayload,
+	EventResult,
+	GrantPayload,
+	Heartbeat,
+	PairRequest,
+	RosterPayload,
+} from "@attendai/shared/contracts/device";
+import { ELEVATION_PERMISSION, type ElevationScope, isRole } from "@attendai/shared/permissions";
+import { validatePin } from "@attendai/shared/pin";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { z } from "zod";
+
+import { ENV } from "@/env.server";
+import { db } from "@/services";
+
+import { audit, auditDevice } from "../audit";
+import { assertCan, type MemberContext } from "../context";
+import {
+	canonicalJson,
+	hashSecret,
+	loadSigningKey,
+	normaliseCode,
+	randomCode,
+	randomToken,
+	sha256,
+	signJws,
+} from "../crypto";
+import { AppError, badRequest, conflict, forbidden, notFound } from "../http";
+import { applyEvent } from "./attendance";
+import { notifyAdmins } from "./notifications";
+import { getSettings } from "./organisation";
+import { ensureMaterialised } from "./sessions";
+
+const PAIRING_TTL_MS = 10 * 60_000;
+const RECOVERY_TTL_MS = 30 * 60_000;
+const ELEVATION_TTL_MS = 5 * 60_000;
+
+export type AuthenticatedDevice = typeof device.$inferSelect;
+
+function signingKey() {
+	return loadSigningKey(ENV.DEVICE_SIGNING_KEY);
+}
+
+export function signingKeys() {
+	const key = signingKey();
+	return [{ kid: key.kid, publicKey: key.publicKeyRaw }];
+}
+
+// ---------- Pairing ----------
+
+export const pairingCodeSchema = z.object({
+	deviceName: z.string().trim().max(80).optional(),
+	groupIds: z.array(z.string()).max(200).default([]),
+});
+
+export async function createPairingCode(ctx: MemberContext, input: z.infer<typeof pairingCodeSchema>) {
+	assertCan(ctx, "devices.manage");
+	if (input.groupIds.length) {
+		const rows = await db
+			.select({ id: group.id })
+			.from(group)
+			.where(and(eq(group.organizationId, ctx.organizationId), inArray(group.id, input.groupIds)));
+		if (rows.length !== new Set(input.groupIds).size) throw badRequest("Some groups could not be found.");
+	}
+	const code = randomCode(2, 4);
+	const expiresAt = new Date(Date.now() + PAIRING_TTL_MS);
+	await db.transaction(async (tx) => {
+		await tx.insert(devicePairingCode).values({
+			organizationId: ctx.organizationId,
+			codeHash: sha256(normaliseCode(code)),
+			deviceName: input.deviceName || null,
+			groupIds: [...new Set(input.groupIds)],
+			createdBy: ctx.userId,
+			expiresAt,
+		});
+		await audit(tx, ctx, {
+			action: "device.pairing_code_created",
+			entityType: "device",
+			metadata: { groups: input.groupIds.length },
+		});
+	});
+	return { code, expiresAt };
+}
+
+export async function pairDevice(input: PairRequest) {
+	const codeHash = sha256(normaliseCode(input.code));
+	return db.transaction(async (tx) => {
+		const [code] = await tx
+			.select()
+			.from(devicePairingCode)
+			.where(
+				and(
+					eq(devicePairingCode.codeHash, codeHash),
+					isNull(devicePairingCode.usedAt),
+					gt(devicePairingCode.expiresAt, new Date()),
+				),
+			)
+			.for("update");
+		if (!code) throw new AppError("invalid_code", "That pairing code is not valid or has expired.");
+
+		const deviceId = crypto.randomUUID();
+		const credential = `adc_${deviceId}_${randomToken(32)}`;
+		const [created] = await tx
+			.insert(device)
+			.values({
+				id: deviceId,
+				organizationId: code.organizationId,
+				name: code.deviceName || input.name,
+				credentialHash: sha256(credential),
+				platform: input.platform,
+				softwareVersion: input.softwareVersion,
+				models: input.models,
+				pairedBy: code.createdBy,
+				lastSeenAt: new Date(),
+			})
+			.returning();
+		if (!created) throw new Error("Device was not created");
+		await tx
+			.update(devicePairingCode)
+			.set({ usedAt: new Date(), deviceId })
+			.where(eq(devicePairingCode.id, code.id));
+
+		let groupIds = code.groupIds;
+		if (groupIds.length === 0) {
+			groupIds = (
+				await tx
+					.select({ id: group.id })
+					.from(group)
+					.where(and(eq(group.organizationId, code.organizationId), isNull(group.archivedAt)))
+			).map((g) => g.id);
+		}
+		if (groupIds.length) {
+			await tx
+				.insert(deviceGroup)
+				.values(groupIds.map((groupId) => ({ organizationId: code.organizationId, deviceId, groupId })))
+				.onConflictDoNothing();
+		}
+		const [org] = await tx
+			.select({ name: organization.name })
+			.from(organization)
+			.where(eq(organization.id, code.organizationId));
+		await auditDevice(tx, code.organizationId, created, {
+			action: "device.paired",
+			entityType: "device",
+			entityId: deviceId,
+			metadata: { platform: input.platform, softwareVersion: input.softwareVersion },
+		});
+		return {
+			created,
+			response: {
+				deviceId,
+				organizationId: code.organizationId,
+				organizationName: org?.name ?? "",
+				credential,
+				signingKeys: signingKeys(),
+				serverTime: new Date().toISOString(),
+			},
+		};
+	});
+}
+
+export async function authenticateDevice(request: Request): Promise<AuthenticatedDevice> {
+	const header = request.headers.get("authorization") ?? "";
+	const match = /^Bearer (adc_[0-9a-f-]{36}_[A-Za-z0-9_-]{20,})$/.exec(header);
+	if (!match?.[1]) throw new AppError("unauthorized", "Device credential missing or malformed.");
+	const [row] = await db
+		.select()
+		.from(device)
+		.where(eq(device.credentialHash, sha256(match[1])));
+	if (!row) throw new AppError("unauthorized", "Device credential not recognised.");
+	if (row.status === "revoked") throw new AppError("device_revoked", "This device has been revoked.");
+	return row;
+}
+
+// ---------- Roster and grants ----------
+
+async function issueGrant(target: AuthenticatedDevice, hours: number) {
+	const [latest] = await db
+		.select()
+		.from(deviceGrant)
+		.where(and(eq(deviceGrant.deviceId, target.id), isNull(deviceGrant.revokedAt)))
+		.orderBy(desc(deviceGrant.issuedAt))
+		.limit(1);
+	const windowMs = hours * 3600_000;
+	if (latest && latest.expiresAt.getTime() - Date.now() > windowMs / 2) return latest;
+	const [created] = await db
+		.insert(deviceGrant)
+		.values({
+			organizationId: target.organizationId,
+			deviceId: target.id,
+			expiresAt: new Date(Date.now() + windowMs),
+		})
+		.returning();
+	if (!created) throw new Error("Grant was not issued");
+	return created;
+}
+
+async function grantHours(target: AuthenticatedDevice) {
+	const settings = await getSettings(target.organizationId);
+	return Math.min(target.offlineGrantHours ?? settings.offlineGrantHours, 14 * 24);
+}
+
+export async function deviceGroupIds(deviceId: string, organizationId: string) {
+	const rows = await db
+		.select({ groupId: deviceGroup.groupId })
+		.from(deviceGroup)
+		.where(and(eq(deviceGroup.organizationId, organizationId), eq(deviceGroup.deviceId, deviceId)));
+	return rows.map((r) => r.groupId);
+}
+
+function sessionScope(deviceId: string, groupIds: string[]) {
+	return or(
+		eq(classSession.deviceId, deviceId),
+		groupIds.length ? inArray(classSession.groupId, groupIds) : sql`false`,
+	);
+}
+
+export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: string; version: string }> {
+	await ensureMaterialised(target.organizationId);
+	const settings = await getSettings(target.organizationId);
+	const grant = await issueGrant(target, await grantHours(target));
+	const groupIds = await deviceGroupIds(target.id, target.organizationId);
+	const now = new Date();
+
+	const sessions = await db
+		.select({
+			id: classSession.id,
+			title: classSession.title,
+			groupName: group.name,
+			startsAt: classSession.startsAt,
+			endsAt: classSession.endsAt,
+			windowOpensAt: classSession.windowOpensAt,
+			windowClosesAt: classSession.windowClosesAt,
+			lateThresholdMinutes: classSession.lateThresholdMinutes,
+			status: classSession.status,
+		})
+		.from(classSession)
+		.leftJoin(group, eq(group.id, classSession.groupId))
+		.where(
+			and(
+				eq(classSession.organizationId, target.organizationId),
+				inArray(classSession.status, ["scheduled", "active"]),
+				gte(classSession.windowClosesAt, new Date(now.getTime() - 86_400_000)),
+				lte(classSession.windowOpensAt, grant.expiresAt),
+				sessionScope(target.id, groupIds),
+			),
+		)
+		.orderBy(asc(classSession.startsAt))
+		.limit(500);
+	const sessionIds = sessions.map((s) => s.id);
+	const attendees = sessionIds.length
+		? await db
+				.select({ sessionId: sessionAttendee.sessionId, studentId: sessionAttendee.studentId })
+				.from(sessionAttendee)
+				.innerJoin(student, eq(student.id, sessionAttendee.studentId))
+				.where(
+					and(
+						eq(sessionAttendee.organizationId, target.organizationId),
+						inArray(sessionAttendee.sessionId, sessionIds),
+						isNull(student.archivedAt),
+					),
+				)
+		: [];
+	const studentIds = [...new Set(attendees.map((a) => a.studentId))];
+	const students = studentIds.length
+		? await db
+				.select({
+					id: student.id,
+					code: student.code,
+					givenName: student.givenName,
+					familyName: student.familyName,
+					biometricConsent: student.biometricConsent,
+					consentUpdatedAt: student.consentUpdatedAt,
+					verifier: studentPin.offlineVerifier,
+					pinVersion: studentPin.version,
+				})
+				.from(student)
+				.leftJoin(studentPin, eq(studentPin.studentId, student.id))
+				.where(and(eq(student.organizationId, target.organizationId), inArray(student.id, studentIds)))
+				.orderBy(asc(student.id))
+		: [];
+
+	const staffRows = await db
+		.select({
+			memberId: member.id,
+			name: user.name,
+			role: member.role,
+			pinVerifier: memberKioskPin.offlineVerifier,
+		})
+		.from(member)
+		.innerJoin(user, eq(user.id, member.userId))
+		.leftJoin(memberKioskPin, eq(memberKioskPin.memberId, member.id))
+		.where(eq(member.organizationId, target.organizationId))
+		.orderBy(asc(member.id));
+	const tutorGroups = await db
+		.select({ memberId: groupTutor.memberId, groupId: groupTutor.groupId })
+		.from(groupTutor)
+		.where(eq(groupTutor.organizationId, target.organizationId));
+	const staff = staffRows
+		.filter((s) => isRole(s.role))
+		.filter(
+			(s) =>
+				s.role !== "tutor" ||
+				tutorGroups.some((t) => t.memberId === s.memberId && groupIds.includes(t.groupId)),
+		)
+		.map((s) => ({
+			memberId: s.memberId,
+			name: s.name,
+			role: s.role as "owner" | "admin" | "tutor",
+			pinVerifier: s.pinVerifier ?? null,
+		}));
+
+	const revoked = await db
+		.select({ id: deviceGrant.id })
+		.from(deviceGrant)
+		.where(and(eq(deviceGrant.deviceId, target.id), sql`${deviceGrant.revokedAt} is not null`));
+	const [org] = await db
+		.select({ name: organization.name })
+		.from(organization)
+		.where(eq(organization.id, target.organizationId));
+
+	const content = {
+		deviceId: target.id,
+		organizationId: target.organizationId,
+		organizationName: org?.name ?? "",
+		timezone: settings.timezone,
+		settings: {
+			faceEnabled: settings.checkInFace && settings.biometricEnabled,
+			pinEnabled: settings.checkInPin,
+			manualEnabled: settings.checkInManual,
+			livenessEnabled: settings.livenessEnabled,
+			faceThreshold: settings.faceThreshold,
+		},
+		sessions: sessions.map((s) => ({
+			id: s.id,
+			title: s.title,
+			groupName: s.groupName,
+			startsAt: s.startsAt.toISOString(),
+			endsAt: s.endsAt.toISOString(),
+			windowOpensAt: s.windowOpensAt.toISOString(),
+			windowClosesAt: s.windowClosesAt.toISOString(),
+			lateAfter: lateAfter(s.startsAt, s.lateThresholdMinutes).toISOString(),
+			status: s.status as "scheduled" | "active",
+			expectedStudentIds: attendees
+				.filter((a) => a.sessionId === s.id)
+				.map((a) => a.studentId)
+				.sort(),
+		})),
+		students: students.map((s) => ({
+			id: s.id,
+			code: s.code,
+			displayName: displayName(s.givenName, s.familyName),
+			fullName: `${s.givenName} ${s.familyName}`.trim(),
+			biometricConsent: s.biometricConsent && settings.biometricEnabled,
+			consentChangedAt: s.consentUpdatedAt?.toISOString() ?? null,
+			pin: s.verifier && settings.checkInPin ? { verifier: s.verifier, version: s.pinVersion ?? 1 } : null,
+		})),
+		staff,
+		revokedGrantIds: revoked.map((r) => r.id),
+	};
+	const version = sha256(canonicalJson(content));
+	const payload: RosterPayload = {
+		typ: "attendai.roster",
+		...content,
+		rosterVersion: version,
+		issuedAt: now.toISOString(),
+		serverTime: now.toISOString(),
+		grant: { id: grant.id, issuedAt: grant.issuedAt.toISOString(), expiresAt: grant.expiresAt.toISOString() },
+	};
+	await db.update(device).set({ lastSyncAt: now, lastSeenAt: now }).where(eq(device.id, target.id));
+	return { jws: signJws(signingKey(), "attendai.roster+jws", payload), version };
+}
+
+export async function rosterVersion(target: AuthenticatedDevice): Promise<string> {
+	return (await buildRoster(target)).version;
+}
+
+// ---------- Events ----------
+
+function eventHash(event: DeviceEvent): string {
+	return sha256(
+		canonicalJson({
+			eventId: event.eventId,
+			sessionId: event.sessionId,
+			studentId: event.studentId,
+			method: event.method,
+			capturedAt: new Date(event.capturedAt).toISOString(),
+			clockOffsetMs: event.clockOffsetMs,
+			grantId: event.grantId,
+			actorMemberId: event.actorMemberId ?? null,
+		}),
+	);
+}
+
+async function sessionAllowedForDevice(target: AuthenticatedDevice, sessionId: string, groupIds: string[]) {
+	const [row] = await db
+		.select({ id: classSession.id })
+		.from(classSession)
+		.where(
+			and(
+				eq(classSession.organizationId, target.organizationId),
+				eq(classSession.id, sessionId),
+				sessionScope(target.id, groupIds),
+			),
+		);
+	return Boolean(row);
+}
+
+export async function ingestEvents(
+	target: AuthenticatedDevice,
+	events: DeviceEvent[],
+): Promise<EventResult[]> {
+	const groupIds = await deviceGroupIds(target.id, target.organizationId);
+	const results: EventResult[] = [];
+	let needsReview = 0;
+
+	for (const event of events) {
+		const payloadHash = eventHash(event);
+		const [existing] = await db
+			.select({
+				organizationId: attendanceEvent.organizationId,
+				payloadHash: attendanceEvent.payloadHash,
+				outcome: attendanceEvent.outcome,
+				status: attendanceEvent.status,
+				reason: attendanceEvent.reason,
+			})
+			.from(attendanceEvent)
+			.where(eq(attendanceEvent.eventId, event.eventId));
+		if (existing) {
+			if (existing.organizationId === target.organizationId && existing.payloadHash === payloadHash) {
+				results.push({
+					eventId: event.eventId,
+					outcome: existing.outcome,
+					status: existing.status,
+					reason: existing.reason,
+				});
+			} else {
+				needsReview += 1;
+				await auditDevice(db, target.organizationId, target, {
+					action: "attendance_event.conflict",
+					entityType: "attendance_event",
+					entityId: event.eventId,
+					metadata: { reason: "event_id_reused_with_different_payload" },
+				});
+				results.push({
+					eventId: event.eventId,
+					outcome: "conflict",
+					status: null,
+					reason: "event_id_reused",
+				});
+			}
+			continue;
+		}
+
+		if (!(await sessionAllowedForDevice(target, event.sessionId, groupIds))) {
+			results.push({
+				eventId: event.eventId,
+				outcome: "rejected",
+				status: null,
+				reason: "session_not_assigned",
+			});
+			continue;
+		}
+		const [studentRow] = await db
+			.select({ id: student.id })
+			.from(student)
+			.where(and(eq(student.organizationId, target.organizationId), eq(student.id, event.studentId)));
+		if (!studentRow) {
+			results.push({ eventId: event.eventId, outcome: "rejected", status: null, reason: "unknown_student" });
+			continue;
+		}
+
+		const receivedAt = new Date();
+		const capturedAt = new Date(event.capturedAt);
+		const result = await db.transaction(async (tx) => {
+			const inserted = await tx
+				.insert(attendanceEvent)
+				.values({
+					eventId: event.eventId,
+					organizationId: target.organizationId,
+					deviceId: target.id,
+					sessionId: event.sessionId,
+					studentId: event.studentId,
+					method: event.method,
+					capturedAt,
+					clockOffsetMs: event.clockOffsetMs,
+					correctedAt: new Date(capturedAt.getTime() + event.clockOffsetMs),
+					receivedAt,
+					payloadHash,
+					grantId: event.grantId,
+					actorMemberId: event.actorMemberId,
+					outcome: "rejected",
+				})
+				.onConflictDoNothing({ target: attendanceEvent.eventId })
+				.returning({ id: attendanceEvent.id });
+			if (!inserted[0]) return null;
+			const decision = await applyEvent(tx, {
+				organizationId: target.organizationId,
+				sessionId: event.sessionId,
+				studentId: event.studentId,
+				method: event.method,
+				capturedAt,
+				clockOffsetMs: event.clockOffsetMs,
+				receivedAt,
+				deviceId: target.id,
+			});
+			const status = decision.outcome === "applied" ? decision.status : null;
+			const reason = "reason" in decision ? decision.reason : null;
+			await tx
+				.update(attendanceEvent)
+				.set({ outcome: decision.outcome, status, reason })
+				.where(eq(attendanceEvent.id, inserted[0].id));
+			return { eventId: event.eventId, outcome: decision.outcome, status, reason } satisfies EventResult;
+		});
+
+		if (!result) {
+			const [stored] = await db
+				.select({
+					outcome: attendanceEvent.outcome,
+					status: attendanceEvent.status,
+					reason: attendanceEvent.reason,
+				})
+				.from(attendanceEvent)
+				.where(eq(attendanceEvent.eventId, event.eventId));
+			results.push({
+				eventId: event.eventId,
+				outcome: stored?.outcome ?? "conflict",
+				status: stored?.status ?? null,
+				reason: stored?.reason ?? "concurrent_duplicate",
+			});
+			continue;
+		}
+		if (result.outcome === "pending_review") needsReview += 1;
+		results.push(result);
+	}
+
+	await db
+		.update(device)
+		.set({ lastSyncAt: new Date(), lastSeenAt: new Date() })
+		.where(eq(device.id, target.id));
+	if (needsReview > 0) {
+		await notifyAdmins(target.organizationId, {
+			kind: "review_queue",
+			title: `${needsReview} check-in${needsReview === 1 ? "" : "s"} from ${target.name} need review`,
+			body: "Some check-ins could not be applied automatically.",
+			href: "/app/attendance/review",
+		});
+	}
+	return results;
+}
+
+// ---------- Heartbeat ----------
+
+export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
+	const now = new Date();
+	await db
+		.update(device)
+		.set({
+			lastSeenAt: now,
+			softwareVersion: input.softwareVersion,
+			platform: input.platform,
+			models: input.models,
+			pendingCount: input.pendingCount,
+			quarantinedCount: input.quarantinedCount,
+			cameraStatus: input.camera.status,
+			cameraName: input.camera.name,
+			clockTrusted: input.clockTrusted,
+		})
+		.where(eq(device.id, target.id));
+
+	for (const entry of input.audit) {
+		const [seen] = await db
+			.select({ id: auditLog.id })
+			.from(auditLog)
+			.where(
+				and(
+					eq(auditLog.organizationId, target.organizationId),
+					eq(auditLog.actorId, target.id),
+					sql`${auditLog.metadata}->>'localId' = ${entry.id}`,
+				),
+			);
+		if (seen) continue;
+		const studentId = typeof entry.detail.studentId === "string" ? entry.detail.studentId : null;
+		if (studentId && (entry.action === "enrolment.created" || entry.action === "enrolment.deleted")) {
+			const [owned] = await db
+				.select({ id: student.id })
+				.from(student)
+				.where(and(eq(student.organizationId, target.organizationId), eq(student.id, studentId)));
+			if (owned) {
+				if (entry.action === "enrolment.created") {
+					await db
+						.insert(studentEnrolment)
+						.values({
+							organizationId: target.organizationId,
+							studentId,
+							deviceId: target.id,
+							modelId: String(entry.detail.modelId ?? "unknown"),
+							enrolledAt: new Date(entry.at),
+						})
+						.onConflictDoUpdate({
+							target: [studentEnrolment.deviceId, studentEnrolment.studentId],
+							set: {
+								enrolledAt: new Date(entry.at),
+								removedAt: null,
+								modelId: String(entry.detail.modelId ?? "unknown"),
+							},
+						});
+				} else {
+					await db
+						.update(studentEnrolment)
+						.set({ removedAt: new Date(entry.at) })
+						.where(and(eq(studentEnrolment.deviceId, target.id), eq(studentEnrolment.studentId, studentId)));
+				}
+			}
+		}
+		await auditDevice(db, target.organizationId, target, {
+			action: `device.${entry.action}`.slice(0, 64),
+			entityType: studentId ? "student" : "device",
+			entityId: studentId ?? target.id,
+			metadata: {
+				localId: entry.id,
+				at: entry.at,
+				actorMemberId: entry.actorMemberId,
+				...safeDetail(entry.detail),
+			},
+		});
+	}
+
+	const grant = await issueGrant(target, await grantHours(target));
+	const grantPayload: GrantPayload = {
+		typ: "attendai.grant",
+		deviceId: target.id,
+		grantId: grant.id,
+		issuedAt: grant.issuedAt.toISOString(),
+		expiresAt: grant.expiresAt.toISOString(),
+	};
+	const roster = await buildRoster(target);
+	return {
+		serverTime: now.toISOString(),
+		rosterVersion: roster.version,
+		grant: signJws(signingKey(), "attendai.grant+jws", grantPayload),
+	};
+}
+
+function safeDetail(detail: Record<string, unknown>): Record<string, unknown> {
+	const allowed = ["studentId", "modelId", "cameraIndex", "pushed", "pulled", "uploaded", "scope", "reason"];
+	return Object.fromEntries(
+		Object.entries(detail).filter(
+			([key, value]) => allowed.includes(key) && ["string", "number", "boolean"].includes(typeof value),
+		),
+	);
+}
+
+// ---------- Management ----------
+
+export async function listDevices(ctx: MemberContext) {
+	assertCan(ctx, "devices.read");
+	const rows = await db
+		.select()
+		.from(device)
+		.where(eq(device.organizationId, ctx.organizationId))
+		.orderBy(asc(device.status), asc(device.name));
+	const assignments = rows.length
+		? await db
+				.select({ deviceId: deviceGroup.deviceId, groupId: group.id, name: group.name })
+				.from(deviceGroup)
+				.innerJoin(group, eq(group.id, deviceGroup.groupId))
+				.where(eq(deviceGroup.organizationId, ctx.organizationId))
+		: [];
+	return rows.map(({ credentialHash: _hidden, ...row }) => ({
+		...row,
+		online:
+			row.status === "active" &&
+			row.lastSeenAt !== null &&
+			Date.now() - row.lastSeenAt.getTime() < 3 * 60_000,
+		groups: assignments.filter((a) => a.deviceId === row.id).map((a) => ({ id: a.groupId, name: a.name })),
+	}));
+}
+
+async function ownedDevice(ctx: MemberContext, deviceId: string) {
+	const [row] = await db
+		.select()
+		.from(device)
+		.where(and(eq(device.organizationId, ctx.organizationId), eq(device.id, deviceId)));
+	if (!row) throw notFound("Device");
+	return row;
+}
+
+export const deviceUpdateSchema = z.object({
+	name: z.string().trim().min(1).max(80).optional(),
+	groupIds: z.array(z.string()).max(200).optional(),
+	offlineGrantHours: z
+		.number()
+		.int()
+		.min(1)
+		.max(14 * 24)
+		.nullable()
+		.optional(),
+});
+
+export async function updateDevice(
+	ctx: MemberContext,
+	deviceId: string,
+	input: z.infer<typeof deviceUpdateSchema>,
+) {
+	assertCan(ctx, "devices.manage");
+	const target = await ownedDevice(ctx, deviceId);
+	if (target.status === "revoked") throw conflict("Revoked devices cannot be changed.");
+	await db.transaction(async (tx) => {
+		if (input.name !== undefined || input.offlineGrantHours !== undefined) {
+			await tx
+				.update(device)
+				.set({
+					...(input.name && { name: input.name }),
+					...(input.offlineGrantHours !== undefined && { offlineGrantHours: input.offlineGrantHours }),
+				})
+				.where(eq(device.id, deviceId));
+		}
+		if (input.groupIds) {
+			await tx
+				.delete(deviceGroup)
+				.where(and(eq(deviceGroup.organizationId, ctx.organizationId), eq(deviceGroup.deviceId, deviceId)));
+			if (input.groupIds.length) {
+				await tx
+					.insert(deviceGroup)
+					.values(
+						input.groupIds.map((groupId) => ({ organizationId: ctx.organizationId, deviceId, groupId })),
+					);
+			}
+		}
+		await audit(tx, ctx, {
+			action: "device.updated",
+			entityType: "device",
+			entityId: deviceId,
+			metadata: { fields: Object.keys(input) },
+		});
+	});
+}
+
+export async function revokeDevice(ctx: MemberContext, deviceId: string) {
+	assertCan(ctx, "devices.manage");
+	const target = await ownedDevice(ctx, deviceId);
+	if (target.status === "revoked") return;
+	const now = new Date();
+	await db.transaction(async (tx) => {
+		await tx
+			.update(device)
+			.set({ status: "revoked", revokedAt: now, revokedBy: ctx.userId })
+			.where(eq(device.id, deviceId));
+		await tx
+			.update(deviceGrant)
+			.set({ revokedAt: now })
+			.where(and(eq(deviceGrant.deviceId, deviceId), isNull(deviceGrant.revokedAt)));
+		await audit(tx, ctx, { action: "device.revoked", entityType: "device", entityId: deviceId });
+	});
+	await notifyAdmins(ctx.organizationId, {
+		kind: "device",
+		title: `${target.name} was revoked`,
+		body: `${ctx.userName} revoked this device. Unsynchronised check-ins on it are kept in quarantine until recovered.`,
+		href: "/app/devices",
+	});
+}
+
+export async function createRecoveryCode(ctx: MemberContext, deviceId: string) {
+	assertCan(ctx, "devices.manage");
+	const target = await ownedDevice(ctx, deviceId);
+	if (target.status !== "revoked") throw conflict("Recovery codes are only needed for revoked devices.");
+	const code = randomCode(3, 4);
+	const expiresAt = new Date(Date.now() + RECOVERY_TTL_MS);
+	await db.transaction(async (tx) => {
+		await tx.insert(deviceRecoveryCode).values({
+			organizationId: ctx.organizationId,
+			deviceId,
+			codeHash: sha256(normaliseCode(code)),
+			createdBy: ctx.userId,
+			expiresAt,
+		});
+		await audit(tx, ctx, {
+			action: "device.recovery_code_created",
+			entityType: "device",
+			entityId: deviceId,
+		});
+	});
+	return { code, expiresAt };
+}
+
+export async function recoverEvents(input: {
+	deviceId: string;
+	recoveryCode: string;
+	events: DeviceEvent[];
+}) {
+	const codeHash = sha256(normaliseCode(input.recoveryCode));
+	const [code] = await db
+		.select()
+		.from(deviceRecoveryCode)
+		.where(
+			and(
+				eq(deviceRecoveryCode.codeHash, codeHash),
+				eq(deviceRecoveryCode.deviceId, input.deviceId),
+				isNull(deviceRecoveryCode.usedAt),
+				gt(deviceRecoveryCode.expiresAt, new Date()),
+			),
+		);
+	if (!code) throw new AppError("invalid_code", "That recovery code is not valid or has expired.");
+	const [target] = await db
+		.select()
+		.from(device)
+		.where(and(eq(device.id, input.deviceId), eq(device.organizationId, code.organizationId)));
+	if (!target) throw new AppError("invalid_code", "That recovery code is not valid or has expired.");
+
+	let accepted = 0;
+	for (const event of input.events) {
+		const [sessionRow] = await db
+			.select({ id: classSession.id })
+			.from(classSession)
+			.where(and(eq(classSession.organizationId, code.organizationId), eq(classSession.id, event.sessionId)));
+		const [studentRow] = await db
+			.select({ id: student.id })
+			.from(student)
+			.where(and(eq(student.organizationId, code.organizationId), eq(student.id, event.studentId)));
+		if (!sessionRow || !studentRow) continue;
+		const capturedAt = new Date(event.capturedAt);
+		const inserted = await db
+			.insert(attendanceEvent)
+			.values({
+				eventId: event.eventId,
+				organizationId: code.organizationId,
+				deviceId: target.id,
+				sessionId: event.sessionId,
+				studentId: event.studentId,
+				method: event.method,
+				capturedAt,
+				clockOffsetMs: event.clockOffsetMs,
+				correctedAt: new Date(capturedAt.getTime() + event.clockOffsetMs),
+				payloadHash: eventHash(event),
+				grantId: event.grantId,
+				actorMemberId: event.actorMemberId,
+				outcome: "pending_review",
+				reason: "recovered_after_revocation",
+				recovered: true,
+			})
+			.onConflictDoNothing({ target: attendanceEvent.eventId })
+			.returning({ id: attendanceEvent.id });
+		if (inserted.length) accepted += 1;
+	}
+	await db
+		.update(deviceRecoveryCode)
+		.set({ usedAt: new Date(), uploadedCount: accepted })
+		.where(eq(deviceRecoveryCode.id, code.id));
+	await db.update(device).set({ quarantinedCount: 0 }).where(eq(device.id, target.id));
+	await auditDevice(db, code.organizationId, target, {
+		action: "device.quarantine_recovered",
+		entityType: "device",
+		entityId: target.id,
+		metadata: { uploaded: accepted },
+	});
+	if (accepted > 0) {
+		await notifyAdmins(code.organizationId, {
+			kind: "review_queue",
+			title: `${accepted} recovered check-in${accepted === 1 ? "" : "s"} from ${target.name} need review`,
+			body: "Check-ins recorded before the device was revoked were recovered.",
+			href: "/app/attendance/review",
+		});
+	}
+	return { accepted };
+}
+
+export async function issueElevation(ctx: MemberContext, deviceId: string, scope: ElevationScope) {
+	assertCan(ctx, ELEVATION_PERMISSION[scope]);
+	const target = await ownedDevice(ctx, deviceId);
+	if (target.status !== "active") throw forbidden("This device is not active.");
+	const issuedAt = new Date();
+	const payload: ElevationPayload = {
+		typ: "attendai.elevation",
+		deviceId,
+		organizationId: ctx.organizationId,
+		memberId: ctx.memberId,
+		memberName: ctx.userName,
+		role: ctx.role,
+		scopes: [scope],
+		nonce: randomToken(18),
+		issuedAt: issuedAt.toISOString(),
+		expiresAt: new Date(issuedAt.getTime() + ELEVATION_TTL_MS).toISOString(),
+	};
+	await audit(db, ctx, {
+		action: "device.elevation_issued",
+		entityType: "device",
+		entityId: deviceId,
+		metadata: { scope },
+	});
+	return signJws(signingKey(), "attendai.elevation+jws", payload);
+}
+
+export async function setKioskPin(ctx: MemberContext, pin: string | null) {
+	if (pin === null) {
+		await db.delete(memberKioskPin).where(eq(memberKioskPin.memberId, ctx.memberId));
+		await audit(db, ctx, {
+			action: "member.kiosk_pin_removed",
+			entityType: "member",
+			entityId: ctx.memberId,
+		});
+		return;
+	}
+	const problem = validatePin(pin);
+	if (problem) throw badRequest(problem);
+	const verifier = await hashSecret(pin);
+	await db
+		.insert(memberKioskPin)
+		.values({ memberId: ctx.memberId, organizationId: ctx.organizationId, offlineVerifier: verifier })
+		.onConflictDoUpdate({
+			target: memberKioskPin.memberId,
+			set: { offlineVerifier: verifier, version: sql`${memberKioskPin.version} + 1` },
+		});
+	await audit(db, ctx, { action: "member.kiosk_pin_set", entityType: "member", entityId: ctx.memberId });
+}
+
+export async function hasKioskPin(memberId: string) {
+	const [row] = await db
+		.select({ id: memberKioskPin.memberId })
+		.from(memberKioskPin)
+		.where(eq(memberKioskPin.memberId, memberId));
+	return Boolean(row);
+}
