@@ -1,0 +1,131 @@
+"""Payloads received from the central server, validated after signature checks."""
+
+from typing import Literal
+
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="ignore", frozen=True)
+
+
+class GrantRef(_Model):
+    id: str
+    issuedAt: AwareDatetime
+    expiresAt: AwareDatetime
+
+
+class RosterSettings(_Model):
+    faceEnabled: bool = False
+    pinEnabled: bool = False
+    manualEnabled: bool = False
+    livenessEnabled: bool = False
+    faceThreshold: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class RosterSessionIn(_Model):
+    id: str
+    title: str
+    groupName: str | None = None
+    startsAt: AwareDatetime
+    endsAt: AwareDatetime
+    windowOpensAt: AwareDatetime
+    windowClosesAt: AwareDatetime
+    lateAfter: AwareDatetime
+    status: Literal["scheduled", "active"]
+    expectedStudentIds: list[str]
+
+
+class PinIn(_Model):
+    verifier: str
+    version: int
+
+
+class RosterStudentIn(_Model):
+    id: str
+    code: str
+    displayName: str
+    fullName: str
+    biometricConsent: bool
+    consentChangedAt: AwareDatetime | None = None
+    pin: PinIn | None = None
+
+
+class RosterStaffIn(_Model):
+    memberId: str
+    name: str
+    role: Literal["owner", "admin", "tutor"]
+    pinVerifier: str | None = None
+
+
+class RosterPayload(_Model):
+    typ: Literal["attendai.roster"]
+    deviceId: str
+    organizationId: str
+    organizationName: str
+    rosterVersion: str
+    issuedAt: AwareDatetime
+    serverTime: AwareDatetime
+    timezone: str
+    grant: GrantRef
+    settings: RosterSettings
+    sessions: list[RosterSessionIn]
+    students: list[RosterStudentIn]
+    staff: list[RosterStaffIn]
+    revokedGrantIds: list[str] = []
+
+
+class GrantPayload(_Model):
+    typ: Literal["attendai.grant"]
+    deviceId: str
+    grantId: str
+    issuedAt: AwareDatetime
+    expiresAt: AwareDatetime
+
+
+class ElevationPayload(_Model):
+    typ: Literal["attendai.elevation"]
+    deviceId: str
+    organizationId: str
+    memberId: str
+    memberName: str
+    role: Literal["owner", "admin", "tutor"]
+    scopes: list[Literal["staff", "biometric_admin", "device_admin"]] = Field(min_length=1)
+    nonce: str = Field(min_length=16, max_length=256)
+    issuedAt: AwareDatetime
+    expiresAt: AwareDatetime
+
+
+class SigningKey(_Model):
+    kid: str
+    publicKey: str
+
+
+class PairResponse(_Model):
+    deviceId: str
+    organizationId: str
+    organizationName: str
+    credential: str
+    signingKeys: list[SigningKey] = Field(min_length=1)
+    serverTime: AwareDatetime
+
+
+class HeartbeatResponse(_Model):
+    serverTime: AwareDatetime
+    rosterVersion: str
+    grant: str
+
+
+class EventResult(_Model):
+    eventId: str
+    outcome: Literal["applied", "ignored_overridden", "rejected", "pending_review", "conflict"]
+    status: Literal["present", "late"] | None = None
+    reason: str | None = None
+
+
+class EventsResponse(_Model):
+    results: list[EventResult]
+
+
+class RecoveryResponse(_Model):
+    accepted: int

@@ -1,0 +1,16 @@
+{
+	"name": "@attendai/vision",
+	"version": "0.1.0",
+	"private": true,
+	"scripts": {
+		"dev": "uv run attendai-vision serve",
+		"dev:reload": "uv run attendai-vision serve --reload",
+		"start": "uv run attendai-vision serve",
+		"test": "uv run pytest",
+		"lint": "uv run ruff check . && uv run ruff format --check .",
+		"check-types": "uv run mypy src",
+		"models:download": "uv run attendai-vision models download",
+		"models:verify": "uv run attendai-vision models verify",
+		"setup": "uv sync && uv run attendai-vision models download"
+	}
+}
