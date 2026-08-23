@@ -8,7 +8,10 @@
 		"check-types": "tsc --noEmit",
 		"start": "next start",
 		"env:generate": "varlock codegen",
-		"auth:generate": "varlock run -- pnpm dlx auth@latest generate --config src/services.ts --output ../../packages/db/src/schema/auth.ts --yes"
+		"auth:generate": "varlock run -- pnpm dlx auth@latest generate --config src/services.ts --output ../../packages/db/src/schema/auth.ts --yes",
+		"db:seed": "varlock run -- tsx scripts/seed.ts",
+		"test": "vitest run",
+		"test:e2e": "playwright test"
 	},
 	"dependencies": {
 		"@attendai/auth": "workspace:*",
@@ -22,6 +25,8 @@
 		"@varlock/nextjs-integration": "2.0.1",
 		"babel-plugin-react-compiler": "^1.0.0",
 		"better-auth": "catalog:",
+		"cmdk": "^1.1.1",
+		"cn": "^0.5.2",
 		"date-fns": "^4.4.0",
 		"dexie": "^4.4.7",
 		"dexie-react-hooks": "^4.4.0",
@@ -41,6 +46,7 @@
 	},
 	"devDependencies": {
 		"@attendai/config": "workspace:*",
+		"@axe-core/playwright": "^4.14.1",
 		"@playwright/test": "^1.65.1",
 		"@tailwindcss/postcss": "catalog:",
 		"@testing-library/jest-dom": "^8.0.0",

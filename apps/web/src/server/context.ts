@@ -50,6 +50,13 @@ async function resolveMember(): Promise<MemberContext | null> {
 
 export const getMemberContext = cache(resolveMember);
 
+/** For Route Handlers that only need a signed-in user, not an active organisation. */
+export async function requireUser() {
+	const session = await getSession();
+	if (!session) throw new AppError("unauthorized", "Sign in to continue.");
+	return session.user;
+}
+
 /** For Route Handlers: throws typed API errors. */
 export async function requireMember(permission?: Permission): Promise<MemberContext> {
 	const session = await getSession();

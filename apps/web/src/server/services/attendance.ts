@@ -308,11 +308,13 @@ export async function applyEvent(
 	},
 	options: { ignoreWindow?: boolean } = {},
 ) {
+	// "no key update" serialises concurrent check-ins for a session without conflicting with the
+	// key-share lock the attendance_event foreign key check already holds, which would deadlock.
 	const [session] = await tx
 		.select()
 		.from(classSession)
 		.where(and(eq(classSession.organizationId, event.organizationId), eq(classSession.id, event.sessionId)))
-		.for("update");
+		.for("no key update");
 	if (!session) return { outcome: "rejected" as const, reason: "unknown_session" };
 	const [studentRow] = await tx
 		.select({

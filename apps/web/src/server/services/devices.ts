@@ -729,6 +729,14 @@ export async function updateDevice(
 	assertCan(ctx, "devices.manage");
 	const target = await ownedDevice(ctx, deviceId);
 	if (target.status === "revoked") throw conflict("Revoked devices cannot be changed.");
+	const groupIds = input.groupIds ? [...new Set(input.groupIds)] : undefined;
+	if (groupIds?.length) {
+		const owned = await db
+			.select({ id: group.id })
+			.from(group)
+			.where(and(eq(group.organizationId, ctx.organizationId), inArray(group.id, groupIds)));
+		if (owned.length !== groupIds.length) throw badRequest("Some groups could not be found.");
+	}
 	await db.transaction(async (tx) => {
 		if (input.name !== undefined || input.offlineGrantHours !== undefined) {
 			await tx
@@ -739,16 +747,14 @@ export async function updateDevice(
 				})
 				.where(eq(device.id, deviceId));
 		}
-		if (input.groupIds) {
+		if (groupIds) {
 			await tx
 				.delete(deviceGroup)
 				.where(and(eq(deviceGroup.organizationId, ctx.organizationId), eq(deviceGroup.deviceId, deviceId)));
-			if (input.groupIds.length) {
+			if (groupIds.length) {
 				await tx
 					.insert(deviceGroup)
-					.values(
-						input.groupIds.map((groupId) => ({ organizationId: ctx.organizationId, deviceId, groupId })),
-					);
+					.values(groupIds.map((groupId) => ({ organizationId: ctx.organizationId, deviceId, groupId })));
 			}
 		}
 		await audit(tx, ctx, {

@@ -136,8 +136,8 @@ export async function dailyTrend(executor: Executor, filters: CountFilters & { t
 			),
 		)
 		.where(and(...conditions(filters)))
-		.groupBy(day)
-		.orderBy(day);
+		.groupBy(sql`1`)
+		.orderBy(sql`1`);
 	return rows.map((row) => ({ day: row.day, ...toSummary(row) }));
 }
 
@@ -159,7 +159,7 @@ export async function weekdayPattern(executor: Executor, filters: CountFilters &
 			),
 		)
 		.where(and(...conditions(filters)))
-		.groupBy(weekday)
-		.orderBy(weekday);
+		.groupBy(sql`1`)
+		.orderBy(sql`1`);
 	return rows.map((row) => ({ weekday: row.weekday, ...toSummary(row) }));
 }

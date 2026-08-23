@@ -11,6 +11,9 @@ import { and, eq, lt, sql } from "drizzle-orm";
 
 import { db } from "@/services";
 
+import { audit } from "../audit";
+import { assertCan, type MemberContext } from "../context";
+
 /**
  * Applies each organisation's retention periods. Attendance records are kept;
  * raw device events, audit entries and expired one-time codes are removed once past their period.
@@ -64,5 +67,17 @@ export async function applyRetention(organizationId?: string) {
 	await db.delete(devMailbox).where(lt(devMailbox.createdAt, new Date(Date.now() - 14 * 86_400_000)));
 	summary.codes = codes.length + recovery.length;
 	summary.notifications = notes.length;
+	return summary;
+}
+
+export async function runRetention(ctx: MemberContext) {
+	assertCan(ctx, "retention.manage");
+	const summary = await applyRetention(ctx.organizationId);
+	await audit(db, ctx, {
+		action: "retention.applied",
+		entityType: "organisation",
+		entityId: ctx.organizationId,
+		metadata: { events: summary.events, audit: summary.audit },
+	});
 	return summary;
 }

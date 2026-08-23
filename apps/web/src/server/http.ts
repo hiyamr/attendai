@@ -70,6 +70,9 @@ export function errorResponse(error: unknown): NextResponse {
 
 type Handler<C> = (request: Request, context: C) => Promise<Response>;
 
+/** Route Handler context for dynamic segments; params are a Promise in this Next.js version. */
+export type Params<K extends string> = { params: Promise<Record<K, string>> };
+
 export function route<C>(handler: Handler<C>): Handler<C> {
 	return async (request, context) => {
 		try {
@@ -77,6 +80,16 @@ export function route<C>(handler: Handler<C>): Handler<C> {
 		} catch (error) {
 			return errorResponse(error);
 		}
+	};
+}
+
+/** Like `route()`, but every response, including errors, carries `Cache-Control: no-store`. */
+export function noStore<C>(handler: Handler<C>): Handler<C> {
+	const wrapped = route(handler);
+	return async (request, context) => {
+		const response = await wrapped(request, context);
+		response.headers.set("Cache-Control", "no-store");
+		return response;
 	};
 }
 

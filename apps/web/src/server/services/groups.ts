@@ -30,6 +30,9 @@ export const groupInputSchema = z.object({
 	tutorMemberIds: z.array(z.string()).max(50).optional(),
 });
 
+/** Partial updates must not fall back to creation defaults, or omitted fields would be reset. */
+export const groupUpdateSchema = groupInputSchema.extend({ colour: z.enum(GROUP_COLOURS) }).partial();
+
 export async function listGroups(ctx: MemberContext, options: { archived?: boolean } = {}) {
 	assertCan(ctx, "groups.read");
 	const scoped = await accessibleGroupIds(ctx);

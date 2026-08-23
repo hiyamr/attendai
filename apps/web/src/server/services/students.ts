@@ -56,6 +56,11 @@ export const studentInputSchema = z.object({
 });
 export type StudentInput = z.infer<typeof studentInputSchema>;
 
+/** Partial updates must not fall back to creation defaults, or omitted fields would be reset. */
+export const studentUpdateSchema = studentInputSchema
+	.extend({ familyName: z.string().trim().max(80) })
+	.partial();
+
 export const studentListSchema = z.object({
 	q: z.string().trim().max(80).optional(),
 	groupId: z.string().optional(),
