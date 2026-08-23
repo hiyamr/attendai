@@ -7,10 +7,10 @@
 	],
 	"type": "module",
 	"scripts": {
-		"dev": "turbo run dev",
+		"dev": "node scripts/dev.mjs",
 		"build": "turbo run build",
 		"check-types": "turbo run check-types",
-		"dev:web": "turbo run dev -F web --",
+		"dev:web": "pnpm --filter web dev",
 		"db:push": "turbo run db:push -F @attendai/db --",
 		"db:studio": "turbo run db:studio -F @attendai/db --",
 		"db:generate": "turbo run db:generate -F @attendai/db --",
@@ -22,7 +22,16 @@
 		"env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
 		"postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
 		"auth:generate": "cd apps/web && pnpm run auth:generate",
-		"check": "biome check --write ."
+		"check": "biome check --write .",
+		"db:seed": "turbo run db:seed -F web",
+		"test": "turbo run test",
+		"bootstrap": "node scripts/bootstrap.mjs",
+		"dev:vision": "pnpm --filter @attendai/vision start",
+		"lint": "biome check . && pnpm --filter @attendai/vision lint",
+		"lint:py": "pnpm --filter @attendai/vision lint",
+		"test:py": "pnpm --filter @attendai/vision test",
+		"test:e2e": "pnpm --filter web test:e2e",
+		"models:download": "pnpm --filter @attendai/vision models:download"
 	},
 	"dependencies": {
 		"zod": "catalog:"
