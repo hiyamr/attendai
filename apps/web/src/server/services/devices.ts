@@ -107,7 +107,7 @@ export async function createPairingCode(ctx: MemberContext, input: z.infer<typeo
 
 export async function pairDevice(input: PairRequest) {
 	const codeHash = sha256(normaliseCode(input.code));
-	return db.transaction(async (tx) => {
+	const result = await db.transaction(async (tx) => {
 		const [code] = await tx
 			.select()
 			.from(devicePairingCode)
@@ -180,6 +180,13 @@ export async function pairDevice(input: PairRequest) {
 			},
 		};
 	});
+	await notifyAdmins(result.created.organizationId, {
+		kind: "device",
+		title: `${result.created.name} was paired`,
+		body: "A new device can now take check-ins for your organisation.",
+		href: "/app/devices",
+	}).catch(() => undefined);
+	return result;
 }
 
 export async function authenticateDevice(request: Request): Promise<AuthenticatedDevice> {
