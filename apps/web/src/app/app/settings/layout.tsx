@@ -1,0 +1,34 @@
+import { can } from "@attendai/shared/permissions";
+
+import { PageHeader } from "@/components/app/page-header";
+import { getMemberContext } from "@/server/context";
+
+import { SettingsNav, type SettingsNavItem } from "./_components/settings-nav";
+
+export default async function SettingsLayout({ children }: { children: React.ReactNode }) {
+	const ctx = await getMemberContext();
+	if (!ctx) return null;
+
+	const items: SettingsNavItem[] = [
+		{ href: "/app/settings/profile", label: "Profile" },
+		{ href: "/app/settings/account", label: "Account and security" },
+		{ href: "/app/settings/organisation", label: "Organisation" },
+		{ href: "/app/settings/members", label: "Members" },
+		{ href: "/app/settings/attendance", label: "Attendance rules" },
+		{ href: "/app/settings/notifications", label: "Notifications" },
+		{ href: "/app/settings/appearance", label: "Appearance" },
+		{ href: "/app/settings/privacy", label: "Privacy and consent" },
+		{ href: "/app/settings/retention", label: "Data retention" },
+		...(can(ctx.role, "data.export") ? [{ href: "/app/settings/exports", label: "Data export" }] : []),
+	];
+
+	return (
+		<div>
+			<PageHeader title="Settings" />
+			<div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-10">
+				<SettingsNav items={items} />
+				<div className="max-w-3xl min-w-0">{children}</div>
+			</div>
+		</div>
+	);
+}

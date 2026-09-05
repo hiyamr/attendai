@@ -1,16 +1,19 @@
 import type { Executor } from "@attendai/db";
 import {
 	auditLog,
+	device,
 	groupTutor,
 	invitation,
 	member,
 	organization,
 	organizationSettings,
+	student,
+	studentEnrolment,
 	user,
 	userPreference,
 } from "@attendai/db/schema";
 import { isValidTimeZone } from "@attendai/shared/recurrence";
-import { and, desc, eq, inArray, lt } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/services";
@@ -241,4 +244,35 @@ export async function listAudit(
 		.where(and(...conditions))
 		.orderBy(desc(auditLog.createdAt))
 		.limit(options.limit);
+}
+
+/** Aggregate counts for the privacy page. No personal data, only totals. */
+export async function privacyOverview(ctx: MemberContext) {
+	const [students] = await db
+		.select({
+			active: count(),
+			consented: sql<number>`count(*) filter (where ${student.biometricConsent})`.mapWith(Number),
+		})
+		.from(student)
+		.where(and(eq(student.organizationId, ctx.organizationId), isNull(student.archivedAt)));
+	const [enrolments] = await db
+		.select({
+			students: countDistinct(studentEnrolment.studentId),
+			devices: countDistinct(studentEnrolment.deviceId),
+		})
+		.from(studentEnrolment)
+		.innerJoin(device, eq(device.id, studentEnrolment.deviceId))
+		.where(
+			and(
+				eq(studentEnrolment.organizationId, ctx.organizationId),
+				isNull(studentEnrolment.removedAt),
+				eq(device.status, "active"),
+			),
+		);
+	return {
+		activeStudents: students?.active ?? 0,
+		consentedStudents: students?.consented ?? 0,
+		enrolledStudents: enrolments?.students ?? 0,
+		devicesWithEnrolments: enrolments?.devices ?? 0,
+	};
 }
