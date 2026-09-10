@@ -1,0 +1,885 @@
+"use client";
+
+import { Button } from "@attendai/ui/components/button";
+import { Input } from "@attendai/ui/components/input";
+import { Label } from "@attendai/ui/components/label";
+import { Spinner } from "@attendai/ui/components/spinner";
+import { cn } from "@attendai/ui/lib/utils";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	AlertTriangle,
+	Camera,
+	CameraOff,
+	Check,
+	Clock3,
+	CloudOff,
+	Keyboard,
+	RefreshCw,
+	ScanFace,
+	ShieldAlert,
+	UserRoundCog,
+	Wifi,
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { PlannerBlock } from "@/components/app/planner-block";
+import { BrandMark } from "@/components/brand";
+import { formatTime, formatTimeRange } from "@/lib/format";
+import {
+	type CheckinResult,
+	type Health,
+	type KioskSession,
+	type KioskStatus,
+	loadKioskToken,
+	REJECTIONS,
+	saveKioskToken,
+	setElevatedToken,
+	VISION_URL,
+	VisionError,
+	vision,
+} from "@/lib/vision";
+
+import { FaceCapture } from "./face-capture";
+import { Keypad } from "./keypad";
+import { StaffPanel } from "./staff-panel";
+
+type Screen =
+	| { kind: "ready" }
+	| { kind: "code"; method: "face" | "pin" }
+	| { kind: "pin"; code: string }
+	| { kind: "face"; code: string; interactionId: string; streamTicket: string }
+	| { kind: "result"; result: CheckinResult; method: "face" | "pin" | "manual" }
+	| { kind: "staff" };
+
+const RESULT_MS = 4500;
+const IDLE_MS = 45_000;
+const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export function Kiosk() {
+	const [tokenReady, setTokenReady] = useState(false);
+	const [hasToken, setHasToken] = useState(false);
+	const health = useQuery({
+		queryKey: ["vision-health"],
+		queryFn: () => vision<Health>("/health", { token: "none" }),
+		refetchInterval: (query) => (query.state.status === "error" ? 4000 : 15_000),
+		retry: false,
+	});
+
+	useEffect(() => {
+		void loadKioskToken().then((token) => {
+			setHasToken(Boolean(token));
+			setTokenReady(true);
+		});
+	}, []);
+
+	if (health.isPending || !tokenReady)
+		return (
+			<Shell>
+				<Centered>
+					<Spinner className="size-6" />
+				</Centered>
+			</Shell>
+		);
+	if (health.isError)
+		return (
+			<Shell>
+				<ServiceUnavailable onRetry={() => health.refetch()} />
+			</Shell>
+		);
+	const info = health.data;
+	if (!info.paired)
+		return (
+			<Shell>
+				<PairDevice onPaired={() => health.refetch()} />
+			</Shell>
+		);
+	if (!hasToken || info.revoked) {
+		return (
+			<Shell>
+				<Unlock
+					revoked={info.revoked}
+					onUnlocked={(revokedMode) => {
+						if (!revokedMode) setHasToken(true);
+					}}
+				/>
+			</Shell>
+		);
+	}
+	return (
+		<KioskReady
+			onLocked={() => {
+				setHasToken(false);
+				void saveKioskToken(null);
+			}}
+		/>
+	);
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+	return (
+		<div className="bg-background flex min-h-svh flex-col">
+			<header className="flex items-center gap-2 px-5 py-4">
+				<BrandMark className="size-6" />
+				<span className="font-semibold tracking-[-0.02em]">AttendAI</span>
+			</header>
+			<main className="flex flex-1 items-center justify-center px-5 pb-10">{children}</main>
+		</div>
+	);
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+	return <div className="flex flex-col items-center gap-3 text-center">{children}</div>;
+}
+
+function ServiceUnavailable({ onRetry }: { onRetry: () => void }) {
+	return (
+		<div className="w-full max-w-xl space-y-5">
+			<div className="flex items-center gap-3">
+				<AlertTriangle className="text-late size-6" aria-hidden />
+				<h1 className="text-2xl font-semibold tracking-[-0.02em]">The attendance service isn't running</h1>
+			</div>
+			<p className="text-muted-foreground">
+				This page needs the AttendAI program on this computer. It handles the camera and keeps check-ins until
+				they reach your workspace.
+			</p>
+			<ol className="list-decimal space-y-2 pl-5 text-sm">
+				<li>
+					Open a terminal in the AttendAI folder and run{" "}
+					<code className="bg-muted rounded px-1.5 py-0.5">pnpm dev:vision</code>, or{" "}
+					<code className="bg-muted rounded px-1.5 py-0.5">pnpm dev</code> to start everything.
+				</li>
+				<li>Wait until it says it's listening on {VISION_URL.replace("http://", "")}.</li>
+				<li>This page checks again every few seconds.</li>
+			</ol>
+			<Button size="lg" variant="outline" onClick={onRetry}>
+				<RefreshCw />
+				Check again
+			</Button>
+		</div>
+	);
+}
+
+function PairDevice({ onPaired }: { onPaired: () => void }) {
+	const [code, setCode] = useState("");
+	const [name, setName] = useState("Front desk laptop");
+	const [passphrase, setPassphrase] = useState("");
+	const [confirm, setConfirm] = useState("");
+	const [pending, setPending] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	return (
+		<form
+			className="w-full max-w-md space-y-5"
+			onSubmit={async (event) => {
+				event.preventDefault();
+				if (passphrase.length < 10) return setError("Use a passphrase of at least 10 characters.");
+				if (passphrase !== confirm) return setError("The passphrases don't match.");
+				setPending(true);
+				setError(null);
+				try {
+					await vision("/pair", {
+						json: { code: code.trim(), deviceName: name.trim(), adminPassphrase: passphrase },
+						token: "none",
+					});
+					const token = await vision<{ token: string; scopes: string[]; expiresAt: string }>(
+						"/kiosk/unlock",
+						{
+							json: { adminPassphrase: passphrase },
+							token: "none",
+						},
+					);
+					await saveKioskToken(token);
+					onPaired();
+					window.location.reload();
+				} catch (caught) {
+					setError(
+						caught instanceof VisionError && caught.code === "invalid_code"
+							? "That pairing code isn't valid or has expired. Generate a new one in Devices."
+							: caught instanceof VisionError
+								? caught.message
+								: "Pairing failed.",
+					);
+				} finally {
+					setPending(false);
+				}
+			}}
+		>
+			<div className="space-y-1.5">
+				<h1 className="text-2xl font-semibold tracking-[-0.02em]">Pair this device</h1>
+				<p className="text-muted-foreground text-sm">
+					An administrator can generate a pairing code under Devices in AttendAI. The code works once and
+					expires after 10 minutes.
+				</p>
+			</div>
+			{error ? (
+				<p
+					role="alert"
+					className="border-destructive/30 bg-absent-soft text-destructive rounded-md border px-3 py-2 text-sm"
+				>
+					{error}
+				</p>
+			) : null}
+			<div className="space-y-1.5">
+				<Label htmlFor="pair-code">Pairing code</Label>
+				<Input
+					id="pair-code"
+					value={code}
+					onChange={(e) => setCode(e.target.value.toUpperCase())}
+					placeholder="ABCD-1234"
+					autoComplete="off"
+					className="h-12 text-lg tracking-[0.12em]"
+					required
+				/>
+			</div>
+			<div className="space-y-1.5">
+				<Label htmlFor="pair-name">Device name</Label>
+				<Input
+					id="pair-name"
+					value={name}
+					onChange={(e) => setName(e.target.value)}
+					className="h-11"
+					required
+				/>
+			</div>
+			<div className="grid gap-4 sm:grid-cols-2">
+				<div className="space-y-1.5">
+					<Label htmlFor="pair-pass">Device passphrase</Label>
+					<Input
+						id="pair-pass"
+						type="password"
+						value={passphrase}
+						onChange={(e) => setPassphrase(e.target.value)}
+						className="h-11"
+						autoComplete="new-password"
+						required
+					/>
+				</div>
+				<div className="space-y-1.5">
+					<Label htmlFor="pair-confirm">Repeat passphrase</Label>
+					<Input
+						id="pair-confirm"
+						type="password"
+						value={confirm}
+						onChange={(e) => setConfirm(e.target.value)}
+						className="h-11"
+						autoComplete="new-password"
+						required
+					/>
+				</div>
+			</div>
+			<p className="text-muted-foreground text-xs">
+				Staff use the passphrase to unlock the kiosk each day. Keep it somewhere safe. It is stored on this
+				device only.
+			</p>
+			<Button type="submit" size="xl" className="w-full" disabled={pending}>
+				{pending ? <Spinner /> : null}
+				Pair device
+			</Button>
+		</form>
+	);
+}
+
+function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revokedMode: boolean) => void }) {
+	const [passphrase, setPassphrase] = useState("");
+	const [recoveryMode, setRecoveryMode] = useState(false);
+	const [code, setCode] = useState("");
+	const [pending, setPending] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+	const [done, setDone] = useState<string | null>(null);
+
+	if (recoveryMode) {
+		return (
+			<form
+				className="w-full max-w-md space-y-5"
+				onSubmit={async (event) => {
+					event.preventDefault();
+					setPending(true);
+					setError(null);
+					try {
+						const result = await vision<{ uploaded: number }>("/recovery", {
+							json: { recoveryCode: code.trim() },
+							token: "elevated",
+						});
+						setDone(`${result.uploaded} check-ins were sent for review. You can close this page.`);
+					} catch (caught) {
+						setError(caught instanceof VisionError ? caught.message : "Recovery failed.");
+					} finally {
+						setPending(false);
+					}
+				}}
+			>
+				<h1 className="text-2xl font-semibold tracking-[-0.02em]">Recover held check-ins</h1>
+				<p className="text-muted-foreground text-sm">
+					Enter the recovery code an administrator created for this device. The check-ins go to the review
+					queue, where an administrator accepts or rejects them.
+				</p>
+				{done ? (
+					<p className="border-present/30 bg-present-soft text-present rounded-md border px-3 py-2 text-sm">
+						{done}
+					</p>
+				) : null}
+				{error ? (
+					<p role="alert" className="text-destructive text-sm">
+						{error}
+					</p>
+				) : null}
+				<Input
+					value={code}
+					onChange={(e) => setCode(e.target.value.toUpperCase())}
+					placeholder="Recovery code"
+					className="h-12 text-lg tracking-[0.1em]"
+					aria-label="Recovery code"
+				/>
+				<Button type="submit" size="xl" className="w-full" disabled={pending || !code}>
+					{pending ? <Spinner /> : null}
+					Send held check-ins
+				</Button>
+			</form>
+		);
+	}
+
+	return (
+		<form
+			className="w-full max-w-md space-y-5"
+			onSubmit={async (event) => {
+				event.preventDefault();
+				setPending(true);
+				setError(null);
+				try {
+					const token = await vision<{ token: string; scopes: string[]; expiresAt: string }>(
+						"/kiosk/unlock",
+						{
+							json: { adminPassphrase: passphrase },
+							token: "none",
+						},
+					);
+					if (token.scopes.includes("recovery")) {
+						setElevatedToken(token);
+						setRecoveryMode(true);
+						onUnlocked(true);
+					} else {
+						await saveKioskToken(token);
+						onUnlocked(false);
+					}
+				} catch (caught) {
+					setError(
+						caught instanceof VisionError && caught.retryAfterSeconds
+							? `Too many attempts. Try again in ${Math.ceil(caught.retryAfterSeconds / 60)} minutes.`
+							: caught instanceof VisionError
+								? caught.message
+								: "Unlock failed.",
+					);
+				} finally {
+					setPending(false);
+					setPassphrase("");
+				}
+			}}
+		>
+			{revoked ? (
+				<div className="border-absent/30 bg-absent-soft flex gap-3 rounded-md border p-3 text-sm">
+					<ShieldAlert className="text-absent size-5 shrink-0" aria-hidden />
+					<p>
+						This device has been revoked and can't take check-ins. Any check-ins it hadn't sent are held
+						safely on it. Unlock with the device passphrase to recover them.
+					</p>
+				</div>
+			) : null}
+			<div className="space-y-1.5">
+				<h1 className="text-2xl font-semibold tracking-[-0.02em]">
+					{revoked ? "Device revoked" : "Unlock the kiosk"}
+				</h1>
+				{!revoked ? (
+					<p className="text-muted-foreground text-sm">
+						Enter the device passphrase chosen when this device was paired.
+					</p>
+				) : null}
+			</div>
+			{error ? (
+				<p role="alert" className="text-destructive text-sm">
+					{error}
+				</p>
+			) : null}
+			<div className="space-y-1.5">
+				<Label htmlFor="unlock-pass">Device passphrase</Label>
+				<Input
+					id="unlock-pass"
+					type="password"
+					value={passphrase}
+					onChange={(e) => setPassphrase(e.target.value)}
+					className="h-12"
+					autoComplete="current-password"
+					autoFocus
+					required
+				/>
+			</div>
+			<Button type="submit" size="xl" className="w-full" disabled={pending}>
+				{pending ? <Spinner /> : null}
+				Unlock
+			</Button>
+		</form>
+	);
+}
+
+function KioskReady({ onLocked }: { onLocked: () => void }) {
+	const queryClient = useQueryClient();
+	const [screen, setScreen] = useState<Screen>({ kind: "ready" });
+	const [code, setCode] = useState("");
+	const [pin, setPin] = useState("");
+	const [error, setError] = useState<string | null>(null);
+	const idleTimer = useRef<number>(0);
+
+	const status = useQuery({
+		queryKey: ["vision-status"],
+		queryFn: () => vision<KioskStatus>("/status"),
+		refetchInterval: 5000,
+		retry: false,
+	});
+	const sessions = useQuery({
+		queryKey: ["vision-session"],
+		queryFn: () => vision<{ current: KioskSession | null; next: KioskSession | null }>("/sessions/current"),
+		refetchInterval: 10_000,
+		retry: false,
+	});
+
+	useEffect(() => {
+		const error = status.error ?? sessions.error;
+		if (error instanceof VisionError && error.status === 401) onLocked();
+	}, [status.error, sessions.error, onLocked]);
+
+	const reset = useCallback(() => {
+		setScreen({ kind: "ready" });
+		setCode("");
+		setPin("");
+		setError(null);
+	}, []);
+
+	useEffect(() => {
+		window.clearTimeout(idleTimer.current);
+		if (screen.kind === "result") {
+			idleTimer.current = window.setTimeout(reset, RESULT_MS);
+		} else if (screen.kind === "code" || screen.kind === "pin") {
+			idleTimer.current = window.setTimeout(reset, IDLE_MS);
+		}
+		return () => window.clearTimeout(idleTimer.current);
+	}, [screen, reset]);
+
+	const finish = useCallback(
+		(result: CheckinResult, method: "face" | "pin" | "manual") => {
+			setScreen({ kind: "result", result, method });
+			void queryClient.invalidateQueries({ queryKey: ["vision-session"] });
+			void queryClient.invalidateQueries({ queryKey: ["vision-status"] });
+		},
+		[queryClient],
+	);
+
+	const s = status.data;
+	const session = sessions.data?.current ?? null;
+	const next = sessions.data?.next ?? null;
+	const tz = browserTimezone();
+	const blocked = s && (!s.grant.valid || !s.clockTrusted || s.kioskLocked);
+
+	const verify = useCallback(() => {
+		if (screen.kind !== "face") return Promise.reject(new Error("no interaction"));
+		return vision<CheckinResult>(`/checkin/face/${screen.interactionId}/verify`, {
+			method: "POST",
+			json: {},
+		});
+	}, [screen]);
+
+	async function submitCode(method: "face" | "pin") {
+		setError(null);
+		if (method === "pin") {
+			setScreen({ kind: "pin", code });
+			return;
+		}
+		try {
+			const started = await vision<{ interactionId: string; streamTicket: string }>("/checkin/face/start", {
+				json: { studentCode: code },
+			});
+			setScreen({ kind: "face", code, ...started });
+		} catch (caught) {
+			const err = caught instanceof VisionError ? caught : null;
+			setError(
+				err?.code === "face_unavailable"
+					? "Face check-in isn't set up for you. Use your PIN or ask your tutor."
+					: err?.code === "camera_unavailable" || err?.code === "camera_busy"
+						? "The camera isn't available right now. Use your PIN or ask your tutor."
+						: err?.code === "no_active_session"
+							? "There's no session open for check-in right now."
+							: (err?.message ?? "Something went wrong."),
+			);
+		}
+	}
+
+	async function submitPin() {
+		setError(null);
+		try {
+			const result = await vision<CheckinResult>("/checkin/pin", { json: { studentCode: code, pin } });
+			if (result.result === "rejected") {
+				setError(REJECTIONS[result.reason] ?? "That didn't work. Try again.");
+				setPin("");
+				return;
+			}
+			finish(result, "pin");
+		} catch (caught) {
+			setPin("");
+			setError(
+				caught instanceof VisionError && caught.status === 423
+					? "This kiosk is paused after too many wrong PINs. Ask a tutor to unlock it."
+					: caught instanceof VisionError
+						? caught.message
+						: "Something went wrong.",
+			);
+		}
+	}
+
+	return (
+		<div className="bg-background flex h-svh flex-col overflow-hidden">
+			<header className="bg-surface flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-[clamp(1rem,3vw,2rem)] py-3">
+				<div className="flex items-center gap-2">
+					<BrandMark className="size-7" />
+					<div className="leading-tight">
+						<p className="font-semibold">{s?.organizationName ?? "AttendAI"}</p>
+						<p className="text-muted-foreground text-xs">{s?.deviceName}</p>
+					</div>
+				</div>
+				<Clock timezone={tz} />
+				<StatusBar status={s ?? null} />
+			</header>
+
+			<main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[clamp(1rem,3vh,2rem)] overflow-y-auto px-[clamp(1rem,4vw,3rem)] py-[clamp(1rem,3vh,2rem)]">
+				{blocked && screen.kind !== "staff" ? (
+					<BlockedNotice status={s} />
+				) : screen.kind === "ready" ? (
+					<ReadyScreen
+						session={session}
+						next={next}
+						timezone={tz}
+						features={s?.features ?? { face: false, pin: true, manual: true }}
+						onStart={(method) => setScreen({ kind: "code", method })}
+					/>
+				) : screen.kind === "code" ? (
+					<div className="flex w-full flex-col items-center gap-4">
+						<h1 className="text-center text-[clamp(1.5rem,4vh,2.25rem)] font-semibold tracking-[-0.02em]">
+							Enter your student code
+						</h1>
+						{error ? <ErrorLine message={error} /> : null}
+						<Keypad
+							value={code}
+							onChange={(v) => {
+								setCode(v);
+								setError(null);
+							}}
+							maxLength={24}
+							allowLetters
+							label="Student code"
+							submitLabel={screen.method === "face" ? "Continue to camera" : "Continue"}
+							onSubmit={() => submitCode(screen.method)}
+						/>
+						<BackButton onClick={reset} />
+					</div>
+				) : screen.kind === "pin" ? (
+					<div className="flex w-full flex-col items-center gap-4">
+						<h1 className="text-center text-[clamp(1.5rem,4vh,2.25rem)] font-semibold tracking-[-0.02em]">
+							Enter your PIN
+						</h1>
+						{error ? <ErrorLine message={error} /> : null}
+						<Keypad
+							value={pin}
+							onChange={setPin}
+							masked
+							maxLength={8}
+							label="PIN"
+							submitLabel="Check in"
+							onSubmit={submitPin}
+						/>
+						<BackButton onClick={reset} />
+					</div>
+				) : screen.kind === "face" ? (
+					<div className="flex w-full flex-col items-center gap-4">
+						<FaceCapture
+							interactionId={screen.interactionId}
+							streamTicket={screen.streamTicket}
+							token="kiosk"
+							title="Look at the camera"
+							run={verify}
+							onResult={(result) => {
+								if (result.result === "rejected") {
+									setScreen({ kind: "code", method: "face" });
+									setError(REJECTIONS[result.reason] ?? "We couldn't confirm it's you.");
+								} else finish(result, "face");
+							}}
+							onError={(err) => {
+								setScreen({ kind: "code", method: "face" });
+								setError(err.message);
+							}}
+						/>
+						<div className="flex flex-wrap justify-center gap-3">
+							<Button
+								variant="outline"
+								size="xl"
+								onClick={() => setScreen({ kind: "pin", code: screen.code })}
+							>
+								<Keyboard />
+								Use my PIN instead
+							</Button>
+							<BackButton onClick={reset} />
+						</div>
+					</div>
+				) : screen.kind === "result" ? (
+					<ResultScreen result={screen.result} timezone={tz} onDone={reset} />
+				) : (
+					<StaffPanel
+						deviceId={s?.deviceId ?? null}
+						online={Boolean(s?.online)}
+						onClose={() => {
+							reset();
+							void queryClient.invalidateQueries();
+						}}
+						onLock={async () => {
+							await vision("/lock", { method: "POST", json: {} }).catch(() => undefined);
+							setElevatedToken(null);
+							onLocked();
+						}}
+					/>
+				)}
+			</main>
+
+			{screen.kind !== "staff" ? (
+				<footer className="text-muted-foreground flex items-center justify-between gap-3 border-t px-[clamp(1rem,3vw,2rem)] py-2.5 text-xs">
+					<span>Face data never leaves this device. A PIN or your tutor works just as well.</span>
+					<button
+						type="button"
+						onClick={() => setScreen({ kind: "staff" })}
+						className="text-foreground hover:bg-muted focus-visible:ring-ring inline-flex h-10 items-center gap-1.5 rounded-md border px-3 text-sm outline-none focus-visible:ring-2"
+					>
+						<UserRoundCog className="size-4" />
+						Staff
+					</button>
+				</footer>
+			) : null}
+		</div>
+	);
+}
+
+function Clock({ timezone }: { timezone: string }) {
+	const [now, setNow] = useState<Date | null>(null);
+	useEffect(() => {
+		setNow(new Date());
+		const timer = window.setInterval(() => setNow(new Date()), 15_000);
+		return () => window.clearInterval(timer);
+	}, []);
+	if (!now) return null;
+	return <p className="tabular text-xl font-semibold">{formatTime(now, timezone)}</p>;
+}
+
+function StatusBar({ status }: { status: KioskStatus | null }) {
+	if (!status) return <div className="ml-auto" />;
+	const items: { key: string; icon: typeof Wifi; text: string; tone: "ok" | "warn" | "muted" }[] = [];
+	items.push(
+		status.online
+			? { key: "net", icon: Wifi, text: "Connected", tone: "ok" }
+			: { key: "net", icon: CloudOff, text: "Offline. Check-ins are saved here", tone: "warn" },
+	);
+	if (status.pendingCount > 0) {
+		items.push({
+			key: "pending",
+			icon: Clock3,
+			text: `${status.pendingCount} waiting to sync`,
+			tone: "muted",
+		});
+	}
+	const cameraOk = status.camera.status === "ready" || status.camera.status === "in_use";
+	if (status.features.face || status.camera.status !== "not_configured") {
+		items.push({
+			key: "camera",
+			icon: cameraOk ? Camera : CameraOff,
+			text: cameraOk ? "Camera ready" : "No camera",
+			tone: cameraOk ? "ok" : "warn",
+		});
+	}
+	return (
+		<ul className="ml-auto flex flex-wrap items-center gap-2" aria-label="Device status">
+			{items.map(({ key, icon: Icon, text, tone }) => (
+				<li
+					key={key}
+					className={cn(
+						"inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm",
+						tone === "ok" && "border-present/25 text-present",
+						tone === "warn" && "border-late/40 bg-late-soft text-late",
+						tone === "muted" && "text-muted-foreground border-dashed",
+					)}
+				>
+					<Icon className="size-4" aria-hidden />
+					{text}
+				</li>
+			))}
+		</ul>
+	);
+}
+
+function ReadyScreen({
+	session,
+	next,
+	timezone,
+	features,
+	onStart,
+}: {
+	session: KioskSession | null;
+	next: KioskSession | null;
+	timezone: string;
+	features: KioskStatus["features"];
+	onStart: (method: "face" | "pin") => void;
+}) {
+	if (!session) {
+		return (
+			<div className="max-w-xl space-y-3 text-center">
+				<h1 className="text-[clamp(1.75rem,5vh,2.75rem)] font-semibold tracking-[-0.025em]">
+					No session is open for check-in
+				</h1>
+				<p className="text-muted-foreground text-lg">
+					{next
+						? `Next: ${next.title}, ${formatTimeRange(next.startsAt, next.endsAt, timezone)}. Check-in opens shortly before it starts.`
+						: "There's nothing else on the timetable for this device today."}
+				</p>
+			</div>
+		);
+	}
+	return (
+		<div className="flex w-full max-w-3xl flex-col items-center gap-[clamp(1.25rem,4vh,2.5rem)]">
+			<PlannerBlock
+				title={session.title}
+				colour="moss"
+				expected={session.expectedCount}
+				attended={session.checkedInCount}
+				state="active"
+				className="w-full max-w-xl px-5 py-4"
+				meta={
+					<span className="text-sm">
+						{formatTimeRange(session.startsAt, session.endsAt, timezone)} · {session.checkedInCount} of{" "}
+						{session.expectedCount} checked in · late after {formatTime(session.lateAfter, timezone)}
+					</span>
+				}
+			/>
+			<h1 className="text-center text-[clamp(1.9rem,6vh,3.25rem)] leading-tight font-semibold tracking-[-0.03em]">
+				Check in for {session.groupName ?? session.title}
+			</h1>
+			<div
+				className={cn(
+					"grid w-full max-w-2xl gap-[clamp(0.75rem,2vh,1rem)]",
+					features.face ? "sm:grid-cols-2" : "max-w-md",
+				)}
+			>
+				{features.face ? (
+					<button
+						type="button"
+						onClick={() => onStart("face")}
+						className="bg-primary text-primary-foreground hover:bg-primary-hover focus-visible:ring-ring flex min-h-[clamp(5.5rem,16vh,9rem)] items-center justify-center gap-3 rounded-xl px-6 text-[clamp(1.2rem,3.2vh,1.6rem)] font-semibold transition-[background-color,transform] duration-100 outline-none focus-visible:ring-2 focus-visible:ring-offset-2 active:scale-[0.98]"
+					>
+						<ScanFace className="size-8" />
+						Check in with my face
+					</button>
+				) : null}
+				{features.pin ? (
+					<button
+						type="button"
+						onClick={() => onStart("pin")}
+						className={cn(
+							"focus-visible:ring-ring flex min-h-[clamp(5.5rem,16vh,9rem)] items-center justify-center gap-3 rounded-xl px-6 text-[clamp(1.2rem,3.2vh,1.6rem)] font-semibold transition-[background-color,transform] duration-100 outline-none focus-visible:ring-2 focus-visible:ring-offset-2 active:scale-[0.98]",
+							features.face
+								? "border-border-strong bg-surface hover:bg-muted border-2"
+								: "bg-primary text-primary-foreground hover:bg-primary-hover",
+						)}
+					>
+						<Keyboard className="size-8" />
+						Check in with my PIN
+					</button>
+				) : null}
+			</div>
+			{features.manual ? (
+				<p className="text-muted-foreground text-center">No PIN with you? Ask your tutor to check you in.</p>
+			) : null}
+		</div>
+	);
+}
+
+function ResultScreen({
+	result,
+	timezone,
+	onDone,
+}: {
+	result: CheckinResult;
+	timezone: string;
+	onDone: () => void;
+}) {
+	if (result.result !== "checked_in") return null;
+	const late = result.status === "late";
+	return (
+		<button
+			type="button"
+			onClick={onDone}
+			className="flex flex-col items-center gap-5 text-center outline-none"
+			aria-live="assertive"
+		>
+			<span
+				className={cn(
+					"grid size-[clamp(5rem,14vh,7rem)] place-items-center rounded-full motion-safe:animate-[kiosk-pop_420ms_var(--ease-out)]",
+					late ? "bg-late-soft text-late" : "bg-present-soft text-present",
+				)}
+			>
+				{late ? (
+					<Clock3 className="size-1/2" strokeWidth={2.25} />
+				) : (
+					<Check className="size-1/2" strokeWidth={2.75} />
+				)}
+			</span>
+			<span className="text-[clamp(2rem,6.5vh,3.5rem)] font-semibold tracking-[-0.03em]">
+				{result.alreadyCheckedIn
+					? `You're already checked in, ${result.student.displayName}`
+					: `Welcome, ${result.student.displayName}`}
+			</span>
+			<span className="text-muted-foreground text-[clamp(1.05rem,3vh,1.5rem)]">
+				{late ? "Marked late" : "Marked present"} at {formatTime(result.checkedInAt, timezone)}
+			</span>
+		</button>
+	);
+}
+
+function BlockedNotice({ status }: { status: KioskStatus | null | undefined }) {
+	const reason = !status
+		? ""
+		: status.kioskLocked
+			? "The kiosk is paused after too many wrong PINs. A tutor can unlock it from Staff."
+			: !status.clockTrusted
+				? "This computer's clock changed unexpectedly. Connect to the internet so the time can be checked."
+				: "This device has been offline too long. Connect to the internet so it can renew its permission to take check-ins.";
+	return (
+		<div className="max-w-xl space-y-3 text-center">
+			<ShieldAlert className="text-late mx-auto size-10" aria-hidden />
+			<h1 className="text-[clamp(1.6rem,4.5vh,2.25rem)] font-semibold tracking-[-0.02em]">
+				Check-in is paused
+			</h1>
+			<p className="text-muted-foreground text-lg">{reason}</p>
+			<p className="text-muted-foreground text-sm">
+				Check-ins already taken are safe and will sync when the device reconnects.
+			</p>
+		</div>
+	);
+}
+
+function ErrorLine({ message }: { message: string }) {
+	return (
+		<p
+			role="alert"
+			className="border-late/40 bg-late-soft text-late max-w-md rounded-md border px-4 py-2.5 text-center font-medium"
+		>
+			{message}
+		</p>
+	);
+}
+
+function BackButton({ onClick }: { onClick: () => void }) {
+	return (
+		<Button variant="ghost" size="xl" onClick={onClick}>
+			Cancel
+		</Button>
+	);
+}
