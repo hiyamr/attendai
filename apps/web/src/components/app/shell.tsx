@@ -73,13 +73,13 @@ export function AppShell({
 	const [open, setOpen] = useState(false);
 	return (
 		<div className="min-h-svh lg:grid lg:grid-cols-[15.5rem_1fr]">
-			<div className="bg-sidebar hidden border-r lg:block">
+			<div className="no-print bg-sidebar hidden border-r lg:block">
 				<aside className="sticky top-0 flex h-svh flex-col">
 					<SidebarContents memberships={memberships} reviewCount={reviewCount} />
 				</aside>
 			</div>
 			<div className="flex min-w-0 flex-col">
-				<header className="bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-30 flex h-14 items-center gap-2 border-b px-3 backdrop-blur-sm sm:px-5 lg:hidden">
+				<header className="no-print bg-background/95 supports-[backdrop-filter]:bg-background/80 sticky top-0 z-30 flex h-14 items-center gap-2 border-b px-3 backdrop-blur-sm sm:px-5 lg:hidden">
 					<Sheet open={open} onOpenChange={setOpen}>
 						<SheetTrigger render={<Button variant="ghost" size="icon" aria-label="Open navigation" />}>
 							<Menu />

@@ -1,6 +1,5 @@
 import { buttonVariants } from "@attendai/ui/components/button";
 import { cn } from "@attendai/ui/lib/utils";
-import type { VariantProps } from "class-variance-authority";
 import Link from "next/link";
 import type { ComponentProps } from "react";
 
@@ -10,6 +9,6 @@ export function ButtonLink({
 	variant,
 	size,
 	...props
-}: ComponentProps<typeof Link> & VariantProps<typeof buttonVariants>) {
+}: ComponentProps<typeof Link> & NonNullable<Parameters<typeof buttonVariants>[0]>) {
 	return <Link className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
