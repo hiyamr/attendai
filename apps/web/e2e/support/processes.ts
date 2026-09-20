@@ -73,7 +73,7 @@ export function runSync(command: string, args: string[], cwd: string, env: Recor
 	const result = spawnSync(command, args, {
 		cwd,
 		env: { ...process.env, ...env },
-		shell: isWindows,
+		shell: isWindows && command === "pnpm",
 		encoding: "utf8",
 	});
 	if (result.status !== 0)

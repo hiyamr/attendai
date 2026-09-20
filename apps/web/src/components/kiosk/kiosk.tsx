@@ -645,7 +645,11 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 
 			{screen.kind !== "staff" ? (
 				<footer className="text-muted-foreground flex items-center justify-between gap-3 border-t px-[clamp(1rem,3vw,2rem)] py-2.5 text-xs">
-					<span>Face data never leaves this device. A PIN or your tutor works just as well.</span>
+					<span>
+						{s?.features.face
+							? "Face data never leaves this device. A PIN or your tutor works just as well."
+							: "Need help checking in? Ask your tutor."}
+					</span>
 					<button
 						type="button"
 						onClick={() => setScreen({ kind: "staff" })}
@@ -738,7 +742,7 @@ function ReadyScreen({
 				<p className="text-muted-foreground text-lg">
 					{next
 						? `Next: ${next.title}, ${formatTimeRange(next.startsAt, next.endsAt, timezone)}. Check-in opens shortly before it starts.`
-						: "There's nothing else on the timetable for this device today."}
+						: "There's nothing more on this device's timetable today."}
 				</p>
 			</div>
 		);

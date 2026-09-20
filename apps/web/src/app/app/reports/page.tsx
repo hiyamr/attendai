@@ -127,7 +127,10 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
 						</section>
 
 						<div className="grid gap-6 xl:grid-cols-2">
-							<Section title="Attendance by day" description="Share of expected attendees who came">
+							<Section
+								title="Attendance by week"
+								description="Share of expected attendees who came each week"
+							>
 								<div className="p-4">
 									<AttendanceTrendChart data={data.trend} height={220} />
 								</div>
