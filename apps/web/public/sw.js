@@ -2,7 +2,7 @@
 // Caches the kiosk and offline pages plus Next.js static assets so the kiosk can reload without a
 // connection. Signed-in pages and API responses are never cached. Requests to the local attendance
 // service (a different origin) are never intercepted.
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL_CACHE = `attendai-shell-${VERSION}`;
 const STATIC_CACHE = `attendai-static-${VERSION}`;
 const SHELL_PAGES = ["/kiosk", "/offline"];
@@ -30,8 +30,10 @@ async function refreshShellPage(path) {
 	const response = await fetch(path, { cache: "reload", credentials: "omit" });
 	if (!response.ok) throw new Error(`Could not fetch ${path}`);
 	const cache = await caches.open(SHELL_CACHE);
-	await cache.put(path, response.clone());
-	await cacheStaticFrom(await response.text());
+	const forCache = response.clone();
+	const forScan = response.clone();
+	await cache.put(path, forCache);
+	await cacheStaticFrom(await forScan.text());
 	return response;
 }
 
