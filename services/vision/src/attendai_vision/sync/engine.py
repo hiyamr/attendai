@@ -121,6 +121,8 @@ class SyncEngine:
             self._client = None
 
     def online(self) -> bool:
+        if self.last_error == "server_unreachable":
+            return False
         info = self._device.load()
         if info.last_contact_at is None:
             return False

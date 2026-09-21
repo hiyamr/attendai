@@ -504,3 +504,14 @@ async def test_rate_limited_heartbeat_honours_retry_after(ready: Harness) -> Non
     ready.clock.advance(61)
     await ready.runtime.sync.tick()
     assert route.call_count == 2
+
+
+@respx.mock
+async def test_reports_offline_as_soon_as_the_server_stops_answering(ready: Harness) -> None:
+    ready.runtime.sync._contact()
+    assert ready.runtime.sync.online()
+    respx.post(f"{API}/heartbeat").mock(side_effect=httpx.ConnectError("offline"))
+    respx.get(f"{API}/roster").mock(side_effect=httpx.ConnectError("offline"))
+    ready.clock.advance(61)
+    await ready.runtime.sync.tick()
+    assert not ready.runtime.sync.online()
