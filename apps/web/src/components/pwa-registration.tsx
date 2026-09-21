@@ -12,8 +12,10 @@ export default function PwaRegistration() {
 			if (stored !== "on") return;
 		}
 		let refreshing = false;
+		const hadController = Boolean(navigator.serviceWorker.controller);
 		navigator.serviceWorker.addEventListener("controllerchange", () => {
-			if (refreshing) return;
+			// The first install taking control is not an update; reloading then would interrupt the page.
+			if (refreshing || !hadController) return;
 			refreshing = true;
 			window.location.reload();
 		});
