@@ -26,12 +26,17 @@ export class ManagedProcess {
 	) {}
 
 	start() {
-		this.child = spawn(this.command, this.args, {
-			cwd: this.options.cwd,
-			env: { ...process.env, ...this.options.env },
-			shell: isWindows,
-			stdio: ["ignore", "pipe", "pipe"],
-		});
+		const quoted = this.args.map((arg) => (/\s/.test(arg) ? `"${arg}"` : arg));
+		this.child = spawn(
+			isWindows ? [this.command, ...quoted].join(" ") : this.command,
+			isWindows ? [] : this.args,
+			{
+				cwd: this.options.cwd,
+				env: { ...process.env, ...this.options.env },
+				shell: isWindows,
+				stdio: ["ignore", "pipe", "pipe"],
+			},
+		);
 		const collect = (chunk: Buffer) => {
 			this.output.push(chunk.toString());
 			if (this.output.length > 400) this.output.shift();
