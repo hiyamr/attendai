@@ -157,8 +157,8 @@ export default async function DashboardPage() {
 						}
 					>
 						<div className="grid gap-6 p-4 sm:grid-cols-[11rem_1fr]">
-							<dl className="grid grid-cols-2 gap-x-4 gap-y-3 self-start sm:grid-cols-1">
-								<div>
+							<div className="grid grid-cols-2 gap-x-4 gap-y-3 self-start sm:grid-cols-1">
+								<dl>
 									<dt className="text-muted-foreground text-xs">Last 30 days</dt>
 									<dd className="tabular text-[1.75rem] font-semibold tracking-[-0.03em]">
 										{formatPercent(rate, 1)}
@@ -168,14 +168,14 @@ export default async function DashboardPage() {
 											{delta >= 0 ? "Up" : "Down"} {Math.abs(delta)} points on the previous 30 days
 										</dd>
 									) : null}
-								</div>
-								<div className="space-y-1 text-sm">
+								</dl>
+								<dl className="space-y-1 text-sm">
 									<StatRow label="Present" value={data.last30.present} />
 									<StatRow label="Late" value={data.last30.late} />
 									<StatRow label="Absent" value={data.last30.absent} />
 									<StatRow label="Excused" value={data.last30.excused} />
-								</div>
-							</dl>
+								</dl>
+							</div>
 							<AttendanceTrendChart data={data.trend} />
 						</div>
 					</Section>
@@ -333,8 +333,8 @@ function dayWord(value: Date | string, now: Date, timezone: string) {
 function StatRow({ label, value }: { label: string; value: number }) {
 	return (
 		<div className="flex justify-between gap-3">
-			<span className="text-muted-foreground">{label}</span>
-			<span className="tabular font-medium">{value.toLocaleString("en-GB")}</span>
+			<dt className="text-muted-foreground">{label}</dt>
+			<dd className="tabular font-medium">{value.toLocaleString("en-GB")}</dd>
 		</div>
 	);
 }

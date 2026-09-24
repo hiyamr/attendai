@@ -25,7 +25,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
 	return (
 		<div>
 			<PageHeader title="Settings" />
-			<div className="grid gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-10">
+			<div className="grid grid-cols-[minmax(0,1fr)] gap-6 md:grid-cols-[13rem_minmax(0,1fr)] md:gap-10">
 				<SettingsNav items={items} />
 				<div className="max-w-3xl min-w-0">{children}</div>
 			</div>
