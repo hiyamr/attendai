@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { createServer } from "node:net";
+import { connect } from "node:net";
 import { homedir, platform } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -40,13 +40,21 @@ export function run(command, args, options = {}) {
 	return result.status === 0;
 }
 
-export function portFree(port) {
-	return new Promise((resolvePort) => {
-		const server = createServer()
-			.once("error", () => resolvePort(false))
-			.once("listening", () => server.close(() => resolvePort(true)))
-			.listen(port, "127.0.0.1");
-	});
+/** A port is busy if anything accepts a connection on it, whichever address it listens on. */
+export async function portFree(port) {
+	const accepts = (host) =>
+		new Promise((resolvePort) => {
+			const socket = connect({ port, host });
+			const done = (value) => {
+				socket.destroy();
+				resolvePort(value);
+			};
+			socket.setTimeout(800, () => done(false));
+			socket.once("connect", () => done(true));
+			socket.once("error", () => done(false));
+		});
+	const [ipv4, ipv6] = await Promise.all([accepts("127.0.0.1"), accepts("::1")]);
+	return !ipv4 && !ipv6;
 }
 
 /** Starts a long-running child with prefixed output. */
