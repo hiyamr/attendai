@@ -1,4 +1,6 @@
 import ipaddress
+import os
+import sys
 from functools import cached_property
 from pathlib import Path
 from typing import Literal
@@ -11,6 +13,17 @@ from attendai_vision import PROJECT_ROOT
 
 FACE_THRESHOLD_FLOOR = 0.363
 LOCAL_HOSTNAMES = frozenset({"localhost", "127.0.0.1", "::1", "[::1]"})
+
+
+def default_data_dir() -> Path:
+    """Per-user application data, kept outside the source tree so file watchers ignore it."""
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+        return base / "AttendAI" / "vision"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "AttendAI" / "vision"
+    base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    return base / "attendai" / "vision"
 
 
 def is_loopback_host(host: str) -> bool:
@@ -36,7 +49,7 @@ class Settings(BaseSettings):
     port: int = Field(default=8765, ge=1, le=65535)
     allow_non_loopback: bool = False
     allowed_origins: str = "http://localhost:3001,http://127.0.0.1:3001"
-    data_dir: Path = PROJECT_ROOT / "data"
+    data_dir: Path = Field(default_factory=default_data_dir)
     models_dir: Path = PROJECT_ROOT / "models"
     camera: str = ""
     camera_idle_seconds: float = Field(default=30.0, gt=0)
