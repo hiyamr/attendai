@@ -20,7 +20,6 @@ import {
 	schedule,
 	sessionAttendee,
 	student,
-	studentEnrolment,
 	studentPin,
 	user,
 	userPreference,
@@ -747,14 +746,6 @@ async function main() {
 				consentUpdatedAt: withdrawn ? withdrawnAt : new Date(now - 50 * DAY),
 			})
 			.where(inArray(student.id, [s.id]));
-		await db.insert(studentEnrolment).values({
-			organizationId: northfieldId,
-			studentId: s.id,
-			deviceId,
-			modelId: "sface-2021dec",
-			enrolledAt: new Date(now - 49 * DAY),
-			removedAt: withdrawn ? new Date(withdrawnAt.getTime() + 20 * MINUTE) : null,
-		});
 	}
 	await db.insert(consentRecord).values(consentRows);
 
