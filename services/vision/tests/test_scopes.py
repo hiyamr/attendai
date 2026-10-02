@@ -28,6 +28,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None, str | None]] = [
     ("POST", "/elevate", {"grant": "a.b.c"}, "kiosk"),
     ("POST", "/checkin/manual", {"studentId": "nobody"}, "staff"),
     ("GET", "/students", None, "staff"),
+    ("GET", "/students?purpose=enrolment", None, "biometric_admin"),
     ("POST", "/enrol/start", {"studentId": "nobody"}, "biometric_admin"),
     ("POST", "/enrol/x/capture", None, "biometric_admin"),
     ("DELETE", "/enrol/nobody", None, "biometric_admin"),
@@ -197,3 +198,14 @@ def test_staff_list_for_offline_pin_picker(ready: Harness, staff_pin_hash: str) 
     assert "argon2" not in r.text
     assert staff_pin_hash not in r.text
     assert "pinVerifier" not in r.text
+
+
+def test_enrolment_list_covers_every_roster_student(ready: Harness, tokens: dict[str, str]) -> None:
+    with ready.client() as client:
+        enrolment = client.get(
+            "/students?purpose=enrolment", headers=auth(tokens["biometric_admin"])
+        )
+    assert enrolment.status_code == 200, enrolment.text
+    ids = {s["id"] for s in enrolment.json()["data"]["students"]}
+    assert ids == {s.id for s in ready.runtime.roster.all_students()}
+    assert ids

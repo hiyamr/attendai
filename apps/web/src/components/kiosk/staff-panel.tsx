@@ -360,20 +360,23 @@ function Authorise({
 	);
 }
 
-function useRoster(q: string) {
+function useRoster(q: string, purpose: "checkin" | "enrolment") {
 	const [students, setStudents] = useState<RosterStudent[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const load = useCallback(async () => {
 		try {
-			const result = await vision<{ students: RosterStudent[] }>(`/students?q=${encodeURIComponent(q)}`, {
-				token: "elevated",
-			});
+			const result = await vision<{ students: RosterStudent[] }>(
+				`/students?purpose=${purpose}&q=${encodeURIComponent(q)}`,
+				{
+					token: "elevated",
+				},
+			);
 			setStudents(result.students);
 			setError(null);
 		} catch (caught) {
 			setError(caught instanceof VisionError ? caught.message : "Could not load students.");
 		}
-	}, [q]);
+	}, [q, purpose]);
 	useEffect(() => {
 		void load();
 	}, [load]);
@@ -382,7 +385,7 @@ function useRoster(q: string) {
 
 function ManualCheckin() {
 	const [q, setQ] = useState("");
-	const { students, error, reload } = useRoster(q);
+	const { students, error, reload } = useRoster(q, "checkin");
 	const [busy, setBusy] = useState<string | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
 	return (
@@ -453,7 +456,7 @@ function ManualCheckin() {
 
 function Enrolment() {
 	const [q, setQ] = useState("");
-	const { students, error, reload } = useRoster(q);
+	const { students, error, reload } = useRoster(q, "enrolment");
 	const [capture, setCapture] = useState<{
 		student: RosterStudent;
 		interactionId: string;

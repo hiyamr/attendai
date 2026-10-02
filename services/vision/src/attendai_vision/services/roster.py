@@ -192,6 +192,10 @@ class RosterService:
             rows = s.scalars(select(RosterStudent).where(RosterStudent.id.in_(ids))).all()
             return [self._decode_student(r) for r in rows]
 
+    def all_students(self) -> list[StudentRecord]:
+        with self._db.session() as s:
+            return [self._decode_student(r) for r in s.scalars(select(RosterStudent)).all()]
+
     def _decode_staff(self, row: RosterStaff) -> StaffRecord:
         data = json.loads(
             self._cipher.decrypt(row.nonce, row.ciphertext, _staff_aad(row.member_id))

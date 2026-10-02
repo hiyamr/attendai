@@ -499,7 +499,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 			const err = caught instanceof VisionError ? caught : null;
 			setError(
 				err?.code === "face_unavailable"
-					? "Face check-in isn't set up for you. Use your PIN or ask your tutor."
+					? "Face check-in isn't set up for you on this device. Use your PIN, or ask a member of staff to enrol you here."
 					: err?.code === "camera_unavailable" || err?.code === "camera_busy"
 						? "The camera isn't available right now. Use your PIN or ask your tutor."
 						: err?.code === "no_active_session"

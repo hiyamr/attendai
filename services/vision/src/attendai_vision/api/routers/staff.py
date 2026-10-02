@@ -1,9 +1,15 @@
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Query
 
-from attendai_vision.api.deps import BiometricAdminToken, RuntimeDep, StaffToken
+from attendai_vision.api.deps import (
+    BiometricAdminToken,
+    RuntimeDep,
+    StaffOrBiometricToken,
+    StaffToken,
+)
 from attendai_vision.api.schemas import EnrolStartBody, ManualCheckinBody, ok
+from attendai_vision.errors import forbidden_scope
 
 router = APIRouter()
 
@@ -18,13 +24,19 @@ def manual_checkin(
 @router.get("/students")
 def students(
     runtime: RuntimeDep,
-    _token: StaffToken,
+    token: StaffOrBiometricToken,
     q: str | None = Query(default=None, max_length=64),
+    purpose: Literal["checkin", "enrolment"] = "checkin",
 ) -> dict[str, Any]:
+    """Students for staff tools. Check-in lists the current or next session's students; enrolment
+    lists everyone this device holds, since enrolment isn't tied to a session."""
+    scope = "biometric_admin" if purpose == "enrolment" else "staff"
+    if scope not in token.scopes:
+        raise forbidden_scope()
     now = runtime.clock_trust.status().now
     current, upcoming = runtime.roster.current_and_next(now)
     session = current or upcoming
-    if session is None:
+    if purpose == "checkin" and session is None:
         return ok({"students": []})
     assert runtime.models is not None
     provider = runtime.models.provider
@@ -33,7 +45,12 @@ def students(
         if provider is not None
         else set()
     )
-    checked_in = runtime.events.checked_in_student_ids(session.id)
+    checked_in = runtime.events.checked_in_student_ids(session.id) if session is not None else set()
+    roster = (
+        runtime.roster.all_students()
+        if purpose == "enrolment"
+        else runtime.roster.students(session.expected_student_ids if session is not None else ())
+    )
     needle = (q or "").strip().casefold()
     rows = [
         {
@@ -44,7 +61,7 @@ def students(
             "biometricConsent": s.biometric_consent,
             "checkedIn": s.id in checked_in,
         }
-        for s in runtime.roster.students(session.expected_student_ids)
+        for s in roster
         if not needle or needle in s.full_name.casefold() or needle in s.code.casefold()
     ]
     rows.sort(key=lambda r: str(r["fullName"]).casefold())

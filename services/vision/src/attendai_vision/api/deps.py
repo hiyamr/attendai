@@ -42,9 +42,27 @@ def require(scope: str | None) -> Callable[..., TokenInfo]:
     return dependency
 
 
+def require_any(*scopes: str) -> Callable[..., TokenInfo]:
+    """Dependency that accepts a token holding at least one of the given scopes."""
+
+    def dependency(
+        runtime: RuntimeDep,
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> TokenInfo:
+        info = runtime.tokens.resolve(_bearer(authorization))
+        if info is None:
+            raise unauthorized()
+        if not info.scopes.intersection(scopes):
+            raise forbidden_scope()
+        return info
+
+    return dependency
+
+
 AnyToken = Annotated[TokenInfo, Depends(require(None))]
 KioskToken = Annotated[TokenInfo, Depends(require("kiosk"))]
 StaffToken = Annotated[TokenInfo, Depends(require("staff"))]
 BiometricAdminToken = Annotated[TokenInfo, Depends(require("biometric_admin"))]
 DeviceAdminToken = Annotated[TokenInfo, Depends(require("device_admin"))]
 RecoveryToken = Annotated[TokenInfo, Depends(require("recovery"))]
+StaffOrBiometricToken = Annotated[TokenInfo, Depends(require_any("staff", "biometric_admin"))]
