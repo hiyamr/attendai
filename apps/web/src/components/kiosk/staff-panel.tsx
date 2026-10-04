@@ -2,6 +2,7 @@
 
 import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
+import { Label } from "@attendai/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native-select";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { cn } from "@attendai/ui/lib/utils";
@@ -17,8 +18,7 @@ import {
 	UserRoundCheck,
 	X,
 } from "lucide-react";
-import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import {
@@ -31,11 +31,9 @@ import {
 } from "@/lib/vision";
 
 import { FaceCapture } from "./face-capture";
-import { Keypad } from "./keypad";
 
-type Scope = "staff" | "biometric_admin" | "device_admin";
-type Token = { token: string; scopes: string[]; expiresAt: string; memberName?: string };
-type Staff = { memberId: string; name: string; role: string };
+type Area = "staff" | "biometric_admin" | "device_admin";
+type Token = { token: string; scopes: string[]; expiresAt: string };
 type RosterStudent = {
 	id: string;
 	code: string;
@@ -45,50 +43,36 @@ type RosterStudent = {
 	checkedIn: boolean;
 };
 
-const SCOPE_TEXT: Record<Scope, { title: string; detail: string }> = {
-	staff: { title: "Check students in", detail: "Mark a student as present at this kiosk." },
+const AREAS: Record<Area, { title: string; detail: string; icon: typeof ScanFace }> = {
+	staff: {
+		title: "Check students in",
+		detail: "Mark a student as present at this kiosk.",
+		icon: UserRoundCheck,
+	},
 	biometric_admin: {
 		title: "Face enrolment",
-		detail:
-			"Enrol or remove face data for students who have agreed to it. Needs an internet connection to authorise.",
+		detail: "Enrol or remove face data for students who have agreed to it.",
+		icon: ScanFace,
 	},
 	device_admin: {
 		title: "Device settings",
-		detail: "Camera, sync and the local check-in log. Owners and administrators only.",
+		detail: "Camera, sync and the local check-in log.",
+		icon: ShieldCheck,
 	},
 };
 
+/** How long the passphrase prompt waits for input before going back to the check-in screen. */
+const PROMPT_IDLE_MS = 45_000;
+
 /**
- * Staff tools. Each area needs its own short-lived authorisation; the kiosk token alone opens none of them.
+ * Staff tools. They open only with the device passphrase, every time, and close again after
+ * five minutes. Being signed in to AttendAI in this browser does not open them.
  */
-export function StaffPanel({
-	deviceId,
-	online,
-	onClose,
-	onLock,
-}: {
-	deviceId: string | null;
-	online: boolean;
-	onClose: () => void;
-	onLock: () => void;
-}) {
+export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: () => void }) {
 	const [token, setToken] = useState<Token | null>(getElevatedToken());
 	const [, tick] = useState(0);
-	const [area, setArea] = useState<Scope | null>(null);
-
-	useEffect(() => {
-		const timer = window.setInterval(() => {
-			const current = getElevatedToken();
-			setToken(current);
-			tick((n) => n + 1);
-		}, 1000);
-		return () => window.clearInterval(timer);
-	}, []);
-
-	const has = (scope: Scope) => Boolean(token?.scopes.includes(scope));
-	const remaining = token
-		? Math.max(0, Math.round((new Date(token.expiresAt).getTime() - Date.now()) / 1000))
-		: 0;
+	const [area, setArea] = useState<Area | null>(null);
+	const hadToken = useRef(token !== null);
 
 	const close = useCallback(() => {
 		void vision("/lock", { method: "POST", json: {}, token: "elevated" }).catch(() => undefined);
@@ -96,15 +80,40 @@ export function StaffPanel({
 		onClose();
 	}, [onClose]);
 
+	useEffect(() => {
+		const timer = window.setInterval(() => {
+			const current = getElevatedToken();
+			setToken(current);
+			tick((n) => n + 1);
+			// Access ran out: go back to the check-in screen rather than leave staff tools half open.
+			if (hadToken.current && current === null) onClose();
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [onClose]);
+
+	if (!token) {
+		return (
+			<StaffUnlock
+				onCancel={onClose}
+				onToken={(next) => {
+					setElevatedToken(next);
+					hadToken.current = true;
+					setToken(next);
+				}}
+			/>
+		);
+	}
+
+	const remaining = Math.max(0, Math.round((new Date(token.expiresAt).getTime() - Date.now()) / 1000));
+
 	return (
 		<div className="flex w-full max-w-3xl flex-col gap-5">
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<div>
 					<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff</h2>
 					<p className="text-muted-foreground text-sm">
-						{token
-							? `Signed in as ${token.memberName ?? "staff"}. Closes in ${Math.floor(remaining / 60)}:${String(remaining % 60).padStart(2, "0")}.`
-							: "Authorise yourself for the area you need. Access closes after five minutes."}
+						Closes in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}. Press Done when
+						you finish.
 					</p>
 				</div>
 				<div className="flex gap-2">
@@ -121,30 +130,21 @@ export function StaffPanel({
 
 			{area === null ? (
 				<div className="grid gap-3 sm:grid-cols-3">
-					{(Object.keys(SCOPE_TEXT) as Scope[]).map((scope) => (
-						<button
-							key={scope}
-							type="button"
-							onClick={() => setArea(scope)}
-							className="bg-surface hover:bg-muted focus-visible:ring-ring flex min-h-32 flex-col items-start gap-2 rounded-lg border p-4 text-left outline-none focus-visible:ring-2"
-						>
-							{scope === "staff" ? (
-								<UserRoundCheck className="text-primary size-5" />
-							) : scope === "biometric_admin" ? (
-								<ScanFace className="text-primary size-5" />
-							) : (
-								<ShieldCheck className="text-primary size-5" />
-							)}
-							<span className="font-semibold">{SCOPE_TEXT[scope].title}</span>
-							<span className="text-muted-foreground text-sm">{SCOPE_TEXT[scope].detail}</span>
-							{has(scope) ? (
-								<span className="text-present mt-auto inline-flex items-center gap-1 text-xs">
-									<Check className="size-3.5" />
-									Authorised
-								</span>
-							) : null}
-						</button>
-					))}
+					{(Object.keys(AREAS) as Area[]).map((key) => {
+						const { title, detail, icon: Icon } = AREAS[key];
+						return (
+							<button
+								key={key}
+								type="button"
+								onClick={() => setArea(key)}
+								className="bg-surface hover:bg-muted focus-visible:ring-ring flex min-h-32 flex-col items-start gap-2 rounded-lg border p-4 text-left outline-none focus-visible:ring-2"
+							>
+								<Icon className="text-primary size-5" />
+								<span className="font-semibold">{title}</span>
+								<span className="text-muted-foreground text-sm">{detail}</span>
+							</button>
+						);
+					})}
 					<button
 						type="button"
 						onClick={() => {
@@ -157,7 +157,7 @@ export function StaffPanel({
 						Toggle full screen
 					</button>
 				</div>
-			) : has(area) ? (
+			) : (
 				<div className="bg-surface rounded-lg border p-4 sm:p-5">
 					<button
 						type="button"
@@ -170,193 +170,88 @@ export function StaffPanel({
 					{area === "biometric_admin" ? <Enrolment /> : null}
 					{area === "device_admin" ? <DeviceTools /> : null}
 				</div>
-			) : (
-				<Authorise
-					scope={area}
-					deviceId={deviceId}
-					online={online}
-					onBack={() => setArea(null)}
-					onToken={(next) => {
-						setElevatedToken(next);
-						setToken(next);
-					}}
-				/>
 			)}
 		</div>
 	);
 }
 
-function Authorise({
-	scope,
-	deviceId,
-	online,
-	onBack,
-	onToken,
-}: {
-	scope: Scope;
-	deviceId: string | null;
-	online: boolean;
-	onBack: () => void;
-	onToken: (token: Token) => void;
-}) {
-	const [mode, setMode] = useState<"choose" | "pin">("choose");
-	const [staff, setStaff] = useState<Staff[] | null>(null);
-	const [memberId, setMemberId] = useState("");
-	const [pin, setPin] = useState("");
+function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (token: Token) => void }) {
+	const [passphrase, setPassphrase] = useState("");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const idleTimer = useRef(0);
 
-	async function onlineGrant() {
-		if (!deviceId) return;
-		setPending(true);
-		setError(null);
-		try {
-			const response = await fetch(`/api/v1/devices/${deviceId}/elevation`, {
-				method: "POST",
-				headers: { "Content-Type": "application/json" },
-				credentials: "same-origin",
-				body: JSON.stringify({ scope }),
-			});
-			const payload = (await response.json().catch(() => null)) as
-				| { data: { grant: string } }
-				| { error: { code: string; message: string } }
-				| null;
-			if (!payload || "error" in payload) {
-				const code = payload && "error" in payload ? payload.error.code : "error";
-				setError(
-					code === "unauthorized" || code === "no_active_organisation"
-						? "Sign in to AttendAI on this device first, then try again."
-						: code === "forbidden"
-							? "Your role can't open this area. Ask an administrator."
-							: (payload && "error" in payload && payload.error.message) || "Authorisation failed.",
-				);
-				return;
-			}
-			const token = await vision<Token>("/elevate", { json: { grant: payload.data.grant } });
-			onToken(token);
-		} catch (caught) {
-			setError(
-				caught instanceof VisionError ? caught.message : "Authorisation failed. Check the connection.",
-			);
-		} finally {
-			setPending(false);
-		}
-	}
+	// Go back to the check-in screen if nobody types for a while. Any keystroke restarts the wait.
+	const restartIdle = useCallback(() => {
+		window.clearTimeout(idleTimer.current);
+		idleTimer.current = window.setTimeout(onCancel, PROMPT_IDLE_MS);
+	}, [onCancel]);
+	useEffect(() => {
+		restartIdle();
+		return () => window.clearTimeout(idleTimer.current);
+	}, [restartIdle]);
 
 	return (
-		<div className="bg-surface rounded-lg border p-4 sm:p-5">
-			<button
-				type="button"
-				onClick={onBack}
-				className="text-muted-foreground hover:text-foreground mb-4 text-sm"
-			>
-				Back to staff areas
-			</button>
-			<h3 className="text-lg font-semibold">{SCOPE_TEXT[scope].title}</h3>
-			<p className="text-muted-foreground mb-4 text-sm">{SCOPE_TEXT[scope].detail}</p>
+		<form
+			className="w-full max-w-md space-y-5"
+			onSubmit={async (event) => {
+				event.preventDefault();
+				setPending(true);
+				setError(null);
+				try {
+					onToken(
+						await vision<Token>("/staff/unlock", { json: { adminPassphrase: passphrase }, token: "kiosk" }),
+					);
+				} catch (caught) {
+					setError(
+						caught instanceof VisionError && caught.retryAfterSeconds
+							? `Too many attempts. Try again in ${Math.ceil(caught.retryAfterSeconds / 60)} minutes.`
+							: caught instanceof VisionError
+								? caught.message
+								: "That didn't work. Try again.",
+					);
+				} finally {
+					setPending(false);
+					setPassphrase("");
+					restartIdle();
+				}
+			}}
+		>
+			<div className="space-y-1.5">
+				<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff only</h2>
+				<p className="text-muted-foreground text-sm">Enter the device passphrase to open the staff tools.</p>
+			</div>
 			{error ? (
-				<p
-					role="alert"
-					className="border-destructive/30 bg-absent-soft text-destructive mb-4 rounded-md border px-3 py-2 text-sm"
-				>
+				<p role="alert" className="text-destructive text-sm">
 					{error}
 				</p>
 			) : null}
-			{mode === "choose" ? (
-				<div className="flex flex-wrap gap-3">
-					<Button size="lg" disabled={!online || pending} onClick={onlineGrant}>
-						{pending ? <Spinner /> : null}
-						Authorise with my AttendAI account
-					</Button>
-					{scope === "staff" ? (
-						<Button
-							size="lg"
-							variant="outline"
-							onClick={async () => {
-								setMode("pin");
-								try {
-									const result = await vision<{ staff: Staff[] }>("/staff");
-									setStaff(result.staff);
-								} catch {
-									setStaff([]);
-								}
-							}}
-						>
-							Use my staff PIN
-						</Button>
-					) : null}
-					{!online ? (
-						<p className="text-muted-foreground w-full text-sm">
-							This device is offline right now.{" "}
-							{scope === "staff"
-								? "You can still use a staff PIN."
-								: "This area needs a connection to authorise."}
-						</p>
-					) : (
-						<p className="text-muted-foreground w-full text-sm">
-							Not signed in on this device?{" "}
-							<Link href="/sign-in?next=/kiosk" className="text-primary underline-offset-4 hover:underline">
-								Sign in
-							</Link>{" "}
-							and come back. Sign out again when you are done.
-						</p>
-					)}
-				</div>
-			) : (
-				<div className="grid gap-5 sm:grid-cols-[1fr_22rem]">
-					<div className="space-y-2">
-						<label htmlFor="staff-member" className="text-sm font-medium">
-							Who are you?
-						</label>
-						{staff === null ? (
-							<Spinner />
-						) : staff.length === 0 ? (
-							<p className="text-muted-foreground text-sm">
-								No staff on this device have set a kiosk PIN. Set one in your profile settings while online.
-							</p>
-						) : (
-							<NativeSelect
-								id="staff-member"
-								value={memberId}
-								onChange={(e) => setMemberId(e.target.value)}
-								className="h-11 w-full"
-							>
-								<NativeSelectOption value="">Choose your name</NativeSelectOption>
-								{staff.map((s) => (
-									<NativeSelectOption key={s.memberId} value={s.memberId}>
-										{s.name}
-									</NativeSelectOption>
-								))}
-							</NativeSelect>
-						)}
-					</div>
-					<Keypad
-						value={pin}
-						onChange={setPin}
-						masked
-						maxLength={8}
-						label="Staff PIN"
-						submitLabel={pending ? "Checking" : "Unlock"}
-						onSubmit={async () => {
-							if (!memberId) {
-								setError("Choose your name first.");
-								return;
-							}
-							setPending(true);
-							setError(null);
-							try {
-								onToken(await vision<Token>("/elevate", { json: { memberId, pin } }));
-							} catch (caught) {
-								setError(caught instanceof VisionError ? caught.message : "That PIN didn't work.");
-								setPin("");
-							} finally {
-								setPending(false);
-							}
-						}}
-					/>
-				</div>
-			)}
-		</div>
+			<div className="space-y-1.5">
+				<Label htmlFor="staff-pass">Device passphrase</Label>
+				<Input
+					id="staff-pass"
+					type="password"
+					value={passphrase}
+					onChange={(e) => {
+						setPassphrase(e.target.value);
+						restartIdle();
+					}}
+					className="h-12"
+					autoComplete="off"
+					autoFocus
+					required
+				/>
+			</div>
+			<div className="flex flex-wrap gap-3">
+				<Button type="submit" size="xl" className="flex-1" disabled={pending || !passphrase}>
+					{pending ? <Spinner /> : null}
+					Open staff tools
+				</Button>
+				<Button type="button" variant="ghost" size="xl" onClick={onCancel}>
+					Cancel
+				</Button>
+			</div>
+		</form>
 	);
 }
 

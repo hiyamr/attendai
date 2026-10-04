@@ -12,16 +12,15 @@ import {
 	CameraOff,
 	Check,
 	Clock3,
-	CloudOff,
 	Keyboard,
 	RefreshCw,
 	ScanFace,
 	ShieldAlert,
 	UserRoundCog,
 	Wifi,
+	WifiOff,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PlannerBlock } from "@/components/app/planner-block";
 import { BrandMark } from "@/components/brand";
 import { formatTime, formatTimeRange } from "@/lib/format";
 import {
@@ -628,8 +627,6 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 					<ResultScreen result={screen.result} timezone={tz} onDone={reset} />
 				) : (
 					<StaffPanel
-						deviceId={s?.deviceId ?? null}
-						online={Boolean(s?.online)}
 						onClose={() => {
 							reset();
 							void queryClient.invalidateQueries();
@@ -644,12 +641,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 			</main>
 
 			{screen.kind !== "staff" ? (
-				<footer className="text-muted-foreground flex items-center justify-between gap-3 border-t px-[clamp(1rem,3vw,2rem)] py-2.5 text-xs">
-					<span>
-						{s?.features.face
-							? "Face data never leaves this device. A PIN or your tutor works just as well."
-							: "Need help checking in? Ask your tutor."}
-					</span>
+				<footer className="flex items-center justify-end gap-3 px-[clamp(1rem,3vw,2rem)] py-2.5">
 					<button
 						type="button"
 						onClick={() => setScreen({ kind: "staff" })}
@@ -677,43 +669,41 @@ function Clock({ timezone }: { timezone: string }) {
 
 function StatusBar({ status }: { status: KioskStatus | null }) {
 	if (!status) return <div className="ml-auto" />;
-	const items: { key: string; icon: typeof Wifi; text: string; tone: "ok" | "warn" | "muted" }[] = [];
-	items.push(
-		status.online
-			? { key: "net", icon: Wifi, text: "Connected", tone: "ok" }
-			: { key: "net", icon: CloudOff, text: "Offline. Check-ins are saved here", tone: "warn" },
-	);
-	if (status.pendingCount > 0) {
-		items.push({
-			key: "pending",
-			icon: Clock3,
-			text: `${status.pendingCount} waiting to sync`,
-			tone: "muted",
-		});
-	}
 	const cameraOk = status.camera.status === "ready" || status.camera.status === "in_use";
-	if (status.features.face || status.camera.status !== "not_configured") {
-		items.push({
-			key: "camera",
-			icon: cameraOk ? Camera : CameraOff,
-			text: cameraOk ? "Camera ready" : "No camera",
-			tone: cameraOk ? "ok" : "warn",
-		});
-	}
+	const showCamera = status.features.face || status.camera.status !== "not_configured";
+	const pending = status.pendingCount;
+	const waiting =
+		pending > 0 ? ` ${pending} ${pending === 1 ? "check-in" : "check-ins"} waiting to sync.` : "";
+	const items = [
+		{
+			key: "net",
+			ok: status.online,
+			icon: status.online ? Wifi : WifiOff,
+			label: status.online
+				? `Connected.${waiting}`
+				: `Offline. Check-ins are saved on this device.${waiting}`,
+		},
+		...(showCamera
+			? [
+					{
+						key: "camera",
+						ok: cameraOk,
+						icon: cameraOk ? Camera : CameraOff,
+						label: cameraOk ? "Camera ready" : "Camera not available",
+					},
+				]
+			: []),
+	];
 	return (
-		<ul className="ml-auto flex flex-wrap items-center gap-2" aria-label="Device status">
-			{items.map(({ key, icon: Icon, text, tone }) => (
+		<ul className="ml-auto flex items-center gap-3" aria-label="Device status">
+			{items.map(({ key, ok, icon: Icon, label }) => (
 				<li
 					key={key}
-					className={cn(
-						"inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-sm",
-						tone === "ok" && "border-present/25 text-present",
-						tone === "warn" && "border-late/40 bg-late-soft text-late",
-						tone === "muted" && "text-muted-foreground border-dashed",
-					)}
+					title={label}
+					className={cn("grid size-9 place-items-center", ok ? "text-muted-foreground" : "text-late")}
 				>
-					<Icon className="size-4" aria-hidden />
-					{text}
+					<Icon className="size-6" aria-hidden />
+					<span className="sr-only">{label}</span>
 				</li>
 			))}
 		</ul>
@@ -749,20 +739,6 @@ function ReadyScreen({
 	}
 	return (
 		<div className="flex w-full max-w-3xl flex-col items-center gap-[clamp(1.25rem,4vh,2.5rem)]">
-			<PlannerBlock
-				title={session.title}
-				colour="moss"
-				expected={session.expectedCount}
-				attended={session.checkedInCount}
-				state="active"
-				className="w-full max-w-xl px-5 py-4"
-				meta={
-					<span className="text-sm">
-						{formatTimeRange(session.startsAt, session.endsAt, timezone)} · {session.checkedInCount} of{" "}
-						{session.expectedCount} checked in · late after {formatTime(session.lateAfter, timezone)}
-					</span>
-				}
-			/>
 			<h1 className="text-center text-[clamp(1.9rem,6vh,3.25rem)] leading-tight font-semibold tracking-[-0.03em]">
 				Check in for {session.groupName ?? session.title}
 			</h1>

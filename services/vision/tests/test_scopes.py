@@ -26,6 +26,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None, str | None]] = [
     ("POST", "/interactions/x/cancel", {}, "kiosk"),
     ("POST", "/checkin/pin", {"studentCode": "C900", "pin": "000000"}, "kiosk"),
     ("POST", "/elevate", {"grant": "a.b.c"}, "kiosk"),
+    ("POST", "/staff/unlock", {"adminPassphrase": "wrong passphrase"}, "kiosk"),
     ("POST", "/checkin/manual", {"studentId": "nobody"}, "staff"),
     ("GET", "/students", None, "staff"),
     ("GET", "/students?purpose=enrolment", None, "biometric_admin"),
@@ -209,3 +210,40 @@ def test_enrolment_list_covers_every_roster_student(ready: Harness, tokens: dict
     ids = {s["id"] for s in enrolment.json()["data"]["students"]}
     assert ids == {s.id for s in ready.runtime.roster.all_students()}
     assert ids
+
+
+def test_device_passphrase_opens_every_staff_area_for_five_minutes(ready: Harness) -> None:
+    with ready.client() as client:
+        kiosk = kiosk_token(client)
+        r = client.post(
+            "/staff/unlock", json={"adminPassphrase": ADMIN_PASSPHRASE}, headers=auth(kiosk)
+        )
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        assert data["scopes"] == ["kiosk", "biometric_admin", "device_admin", "staff"]
+        token = data["token"]
+        assert client.get("/students", headers=auth(token)).status_code == 200
+        assert client.get("/students?purpose=enrolment", headers=auth(token)).status_code == 200
+        assert client.get("/events/local", headers=auth(token)).status_code == 200
+        ready.clock.advance(301)
+        assert client.get("/students", headers=auth(token)).status_code == 401
+        assert client.get("/status", headers=auth(kiosk)).status_code == 200
+
+
+def test_staff_unlock_needs_kiosk_token_and_shares_the_lockout(ready: Harness) -> None:
+    with ready.client() as client:
+        body = {"adminPassphrase": ADMIN_PASSPHRASE}
+        assert client.post("/staff/unlock", json=body).status_code == 401
+        kiosk = kiosk_token(client)
+        for _ in range(4):
+            r = client.post(
+                "/staff/unlock", json={"adminPassphrase": "wrong passphrase"}, headers=auth(kiosk)
+            )
+            assert r.status_code == 403
+            assert r.json()["error"]["code"] == "invalid_passphrase"
+        r = client.post(
+            "/staff/unlock", json={"adminPassphrase": "wrong passphrase"}, headers=auth(kiosk)
+        )
+        assert r.status_code == 429
+        assert client.post("/staff/unlock", json=body, headers=auth(kiosk)).status_code == 429
+        assert client.post("/kiosk/unlock", json=body).status_code == 429

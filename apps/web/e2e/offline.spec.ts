@@ -154,19 +154,34 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 	// 2. One check-in while online.
 	await checkInWithPin(page, maya.code, maya.pin, "Maya O.");
 
+	// Staff tools need the device passphrase every time, even when someone signed in before.
+	await page.getByRole("button", { name: "Staff" }).click();
+	await expect(page.getByRole("heading", { name: "Staff only" })).toBeVisible();
+	await page.getByLabel("Device passphrase").fill("not the passphrase");
+	await page.getByRole("button", { name: "Open staff tools" }).click();
+	await expect(page.getByText("That passphrase is not correct.")).toBeVisible();
+	await page.getByLabel("Device passphrase").fill("correct horse battery");
+	await page.getByRole("button", { name: "Open staff tools" }).click();
+	await expect(page.getByRole("button", { name: /Face enrolment/ })).toBeVisible();
+	await page.getByRole("button", { name: "Done" }).click();
+	await expect(page.getByRole("button", { name: "Check in with my PIN" })).toBeVisible();
+	await page.getByRole("button", { name: "Staff" }).click();
+	await expect(page.getByRole("heading", { name: "Staff only" })).toBeVisible();
+	await page.getByRole("button", { name: "Cancel" }).click();
+
 	// 3. Cut the internet: stop the web server and close the proxy.
 	web.stop();
 	proxy.setMode("down");
 	await page.reload();
 	await expect(page.getByRole("button", { name: "Check in with my PIN" })).toBeVisible({ timeout: 30_000 });
 	await checkInWithPin(page, tom.code, tom.pin, "Tom H.");
-	await expect(page.getByText(/waiting to sync/)).toBeVisible({ timeout: 20_000 });
+	await expect(page.getByTitle(/waiting to sync/)).toBeVisible({ timeout: 20_000 });
 
 	// 4. Close the browser completely and open it again, still offline.
 	await context?.close();
 	page = await openKiosk();
 	await expect(page.getByRole("button", { name: "Check in with my PIN" })).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByText(/waiting to sync/)).toBeVisible({ timeout: 20_000 });
+	await expect(page.getByTitle(/waiting to sync/)).toBeVisible({ timeout: 20_000 });
 
 	// 5. Restart the attendance service. Its unlock tokens live only in memory, so staff unlock
 	// the kiosk again; the queued check-ins must still be there.
@@ -189,8 +204,8 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 	await expect(page.getByRole("heading", { name: "Unlock the kiosk" })).toBeVisible({ timeout: 30_000 });
 	await page.getByLabel("Device passphrase").fill("correct horse battery");
 	await page.getByRole("button", { name: "Unlock" }).click();
-	await expect(page.getByText(/waiting to sync/)).toBeVisible({ timeout: 30_000 });
-	await expect(page.getByText("Offline. Check-ins are saved here")).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByTitle(/waiting to sync/)).toBeVisible({ timeout: 30_000 });
+	await expect(page.getByTitle(/^Offline\./)).toBeVisible({ timeout: 30_000 });
 
 	// 6. Bring the server back but drop its replies, so the device can't tell its upload worked.
 	proxy.setMode("drop-responses");
@@ -211,7 +226,7 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 
 	// 7. Restore the connection. The device retries and the server must not double count.
 	proxy.setMode("pass");
-	await expect(page.getByText(/waiting to sync/)).toBeHidden({ timeout: 6 * 60_000 });
+	await expect(page.getByTitle(/waiting to sync/)).toBeHidden({ timeout: 6 * 60_000 });
 
 	const detail = await workspace.api<{
 		attendees: { studentId: string; status: string | null; recordId: string | null }[];

@@ -10,6 +10,7 @@ from attendai_vision.runtime import Runtime
 from attendai_vision.security.elevation import ElevationError
 from attendai_vision.security.passwords import verify_secret
 from attendai_vision.security.tokens import (
+    BIOMETRIC_ADMIN,
     DEVICE_ADMIN,
     ELEVATED_TTL,
     KIOSK,
@@ -91,6 +92,32 @@ def unlock(body: UnlockBody, runtime: RuntimeDep) -> dict[str, Any]:
     else:
         issued = runtime.tokens.issue(frozenset({KIOSK}), KIOSK_TTL)
         runtime.audit.record("kiosk_unlocked")
+    return _token_response(issued)
+
+
+@router.post("/staff/unlock")
+def staff_unlock(body: UnlockBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
+    """Open the staff tools with the device passphrase.
+
+    The passphrase is the device admin credential chosen at pairing, so it grants every staff
+    area for a few minutes. It shares the kiosk unlock lockout, so guessing it is rate limited.
+    """
+    info = runtime.device.load()
+    if not info.paired or info.revoked:
+        raise ApiError(409, "not_paired", "This device is not paired.")
+    retry = runtime.lockouts.retry_after(UNLOCK_KEY)
+    if retry is not None:
+        raise _locked(retry)
+    if not verify_secret(runtime.device.admin_hash(), body.adminPassphrase):
+        locked_for = runtime.lockouts.record_failure(UNLOCK_KEY)
+        if locked_for is not None:
+            raise _locked(locked_for)
+        raise ApiError(403, "invalid_passphrase", "That passphrase is not correct.")
+    runtime.lockouts.record_success(UNLOCK_KEY)
+    scopes = frozenset({KIOSK, STAFF, BIOMETRIC_ADMIN, DEVICE_ADMIN})
+    issued = runtime.tokens.issue(scopes, ELEVATED_TTL, actor_name="Device passphrase")
+    runtime.audit.record("staff_unlocked", None, {"method": "device_passphrase"})
+    _clear_pin_lock(runtime, scopes, None)
     return _token_response(issued)
 
 
