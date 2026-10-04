@@ -33,9 +33,9 @@ class QualityThresholds:
     min_score: float = 0.8
 
 
-ENROLMENT_THRESHOLDS = QualityThresholds(
-    min_face_ratio=0.22, min_sharpness=60.0, max_abs_yaw=0.2, max_abs_pitch=0.28
-)
+# Stricter than check-in so stored templates are clear and frontal. Pitch keeps the check-in
+# limit because laptop cameras sit above the screen and people look slightly down at them.
+ENROLMENT_THRESHOLDS = QualityThresholds(min_face_ratio=0.2, min_sharpness=50.0, max_abs_yaw=0.2)
 
 
 @dataclass(frozen=True)

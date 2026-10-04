@@ -61,8 +61,10 @@ State = Literal["searching", "adjust", "ready", "verifying", "done"]
 CHECKIN_TTL_S = 60.0
 ENROL_TTL_S = 120.0
 TICKET_TTL_S = 60.0
-VERIFY_WAIT_S = 10.0
-CAPTURE_WAIT_S = 15.0
+# How long a check-in or enrolment keeps looking for good frames. The camera can take a few
+# seconds to start, and people need time to settle in front of it.
+VERIFY_WAIT_S = 20.0
+CAPTURE_WAIT_S = 60.0
 SAMPLE_INTERVAL_S = 0.12
 FRAME_INTERVAL_S = 1 / 15
 MAX_EMPTY_READS = 60
@@ -73,7 +75,11 @@ _HINT_TO_REASON: dict[str, str] = {
     "no_face": "no_face",
     "multiple_faces": "multiple_faces",
     "too_dark": "too_dark",
+    "too_bright": "too_bright",
     "too_blurry": "too_blurry",
+    "too_far": "too_far",
+    "too_close": "too_close",
+    "hold_still": "not_facing",
 }
 
 

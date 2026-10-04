@@ -175,7 +175,7 @@ export const HINTS: Record<string, string> = {
 	too_far: "Come a little closer",
 	too_close: "Move back a little",
 	turn_head: "Turn your head slowly to one side",
-	hold_still: "Hold still",
+	hold_still: "Look straight at the camera",
 };
 
 export const REJECTIONS: Record<string, string> = {
@@ -184,10 +184,14 @@ export const REJECTIONS: Record<string, string> = {
 	multiple_faces: "More than one person was in view. Step in on your own and try again.",
 	too_dark: "It was too dark to check. Find better light and try again, or use your PIN.",
 	too_blurry: "The picture was blurred. Hold still and try again.",
+	too_bright: "There was too much light behind you. Turn away from it and try again.",
+	too_far: "You were too far from the camera. Come a little closer and try again.",
+	too_close: "You were too close to the camera. Move back a little and try again.",
+	not_facing: "We need you looking straight at the camera. Try again.",
 	liveness_failed: "The movement check didn't pass. Try again, or use your PIN.",
 	invalid_pin: "That code and PIN don't match. Check both and try again.",
 	locked: "Too many attempts. Wait a few minutes or ask a tutor.",
 	unknown_code: "We don't recognise that student code.",
 	not_expected: "You're not on the list for this session. Please speak to your tutor.",
-	timeout: "That took too long. Please try again.",
+	timeout: "We couldn't get a clear view in time. Try again.",
 };
