@@ -49,7 +49,7 @@ export function PlannerBlock({
 				<span
 					className={cn(
 						"truncate text-sm leading-tight font-medium",
-						state === "cancelled" && "line-through",
+						state === "cancelled" && "text-muted-foreground line-through",
 					)}
 				>
 					{title}
@@ -61,8 +61,7 @@ export function PlannerBlock({
 	);
 	const classes = cn(
 		"group/block bg-surface focus-visible:ring-ring relative flex min-h-12 overflow-hidden rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color] outline-none focus-visible:ring-2",
-		state === "scheduled" && "border-dashed",
-		state === "cancelled" && "opacity-60",
+		(state === "scheduled" || state === "cancelled") && "border-dashed",
 		href && "hover:bg-muted/60",
 		className,
 	);
