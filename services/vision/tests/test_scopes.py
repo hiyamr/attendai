@@ -21,6 +21,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None, str | None]] = [
     ("GET", "/sessions/current", None, "kiosk"),
     ("GET", "/staff", None, "kiosk"),
     ("POST", "/checkin/face/start", {"studentCode": "C100"}, "kiosk"),
+    ("POST", "/checkin/face/identify", None, "kiosk"),
     ("GET", "/interactions/x/feedback", None, "kiosk"),
     ("POST", "/checkin/face/x/verify", None, "kiosk"),
     ("POST", "/interactions/x/cancel", {}, "kiosk"),

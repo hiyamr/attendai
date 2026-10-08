@@ -52,10 +52,15 @@ from attendai_vision.verification.decision import (
     effective_threshold,
     frame_scores,
 )
+from attendai_vision.verification.identify import (
+    MAX_CANDIDATES,
+    identify,
+    identify_policy,
+)
 
 log = get_logger(__name__)
 
-Kind = Literal["checkin", "enrol"]
+Kind = Literal["checkin", "identify", "enrol"]
 State = Literal["searching", "adjust", "ready", "verifying", "done"]
 
 CHECKIN_TTL_S = 60.0
@@ -91,6 +96,10 @@ def face_unavailable() -> ApiError:
     )
 
 
+def identify_unavailable() -> ApiError:
+    return ApiError(409, "identify_unavailable", "Enter your student code to check in.")
+
+
 def camera_unavailable() -> ApiError:
     return ApiError(503, "camera_unavailable", "The camera could not be started.")
 
@@ -110,6 +119,7 @@ class Interaction:
     required: int
     thresholds: QualityThresholds
     actor_member_id: str | None = None
+    candidates: tuple[str, ...] = ()
     ticket_digest: str | None = field(default=None, repr=False)
     ticket_expires_mono: float = 0.0
     ticket_used: bool = False
@@ -207,6 +217,33 @@ class InteractionManager:
         liveness = HeadTurnChallenge() if settings.livenessEnabled else None
         return self._start("checkin", student.id, owner, CHECKIN_TTL_S, liveness, None)
 
+    def start_identify(self, owner: str) -> dict[str, Any]:
+        """Tap-to-start face check-in without a code, limited to the current session's group."""
+        status = self._checkin.guard()
+        settings = self._roster.settings()
+        if not settings.faceEnabled:
+            raise face_unavailable()
+        _, provider = self._models()
+        if self._lockouts.device_locked():
+            raise kiosk_locked()
+        session = self._checkin.current_session(status)
+        enrolled = self._templates.enrolled_student_ids(
+            provider.model_id, provider.template_version
+        )
+        candidates = tuple(
+            sorted(
+                s.id
+                for s in self._roster.students(session.expected_student_ids)
+                if s.biometric_consent and s.id in enrolled
+            )
+        )
+        if not candidates or len(candidates) > MAX_CANDIDATES:
+            raise identify_unavailable()
+        liveness = HeadTurnChallenge() if settings.livenessEnabled else None
+        return self._start(
+            "identify", "", owner, CHECKIN_TTL_S, liveness, None, candidates=candidates
+        )
+
     def start_enrolment(
         self, student_id: str, owner: str, actor_member_id: str | None
     ) -> dict[str, Any]:
@@ -230,6 +267,8 @@ class InteractionManager:
         ttl: float,
         liveness: HeadTurnChallenge | None,
         actor_member_id: str | None,
+        *,
+        candidates: tuple[str, ...] = (),
     ) -> dict[str, Any]:
         detector, provider = self._models()
         interaction_id = secrets.token_urlsafe(16)
@@ -249,6 +288,7 @@ class InteractionManager:
                 required=ENROLMENT_FRAMES if kind == "enrol" else REQUIRED_FRAMES,
                 thresholds=ENROLMENT_THRESHOLDS if kind == "enrol" else QualityThresholds(),
                 actor_member_id=actor_member_id,
+                candidates=candidates,
                 ticket_digest=hashlib.sha256(ticket.encode()).hexdigest(),
                 ticket_expires_mono=now_mono + TICKET_TTL_S,
                 liveness=liveness,
@@ -404,8 +444,9 @@ class InteractionManager:
 
     async def verify(self, interaction_id: str, owner: str) -> dict[str, Any]:
         it = self.get(interaction_id, owner)
-        if it.kind != "checkin":
+        if it.kind not in ("checkin", "identify"):
             raise ApiError(404, "interaction_not_found", "This check-in has ended.")
+        decide_fn = self._decide_identify if it.kind == "identify" else self._decide_checkin
         async with it.decided:
             if it.result is not None:
                 return it.result
@@ -413,7 +454,7 @@ class InteractionManager:
                 return rejected("timeout")
             await self._wait_for_samples(it, VERIFY_WAIT_S)
             try:
-                result = await asyncio.to_thread(self._decide_checkin, it)
+                result = await asyncio.to_thread(decide_fn, it)
             finally:
                 self._finish(it)
             it.result = result
@@ -455,6 +496,48 @@ class InteractionManager:
         if not decision.accepted:
             return rejected(decision.reason or "not_matched")
         return self._checkin.record(student, session, "face", status)
+
+    def _decide_identify(self, it: Interaction) -> dict[str, Any]:
+        with it.lock:
+            ready = it.samples_ready
+            samples = list(it.samples)
+            multiple = it.multiple_faces_last
+            reason = None if ready else self._failure_reason(it)
+        if it.camera_failed and not ready:
+            raise camera_unavailable()
+        if reason is not None:
+            return rejected(reason)
+        provider = self._provider()
+        if provider is None:
+            raise models_unavailable()
+        status = self._checkin.guard()
+        session = self._checkin.current_session(status)
+        expected = set(session.expected_student_ids)
+        # Re-read the roster: consent or membership may have changed since the tap.
+        students = {
+            s.id: s
+            for s in self._roster.students(list(it.candidates))
+            if s.biometric_consent and s.id in expected
+        }
+        scores: dict[str, list[float]] = {}
+        for student_id in students:
+            templates = [
+                t
+                for t in self._templates.load(student_id)
+                if t.model_id == provider.model_id
+                and t.template_version == provider.template_version
+            ]
+            if templates:
+                scores[student_id] = frame_scores(provider, samples, templates)
+        threshold = effective_threshold(self._face_threshold, self._roster.settings().faceThreshold)
+        result = identify(
+            scores,
+            identify_policy(VerificationPolicy(threshold=threshold)),
+            multiple_faces=multiple,
+        )
+        if result.student_id is None:
+            return rejected(result.reason or "not_identified")
+        return self._checkin.record(students[result.student_id], session, "face", status)
 
     async def capture(self, interaction_id: str, owner: str) -> dict[str, Any]:
         it = self.get(interaction_id, owner)

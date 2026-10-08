@@ -7,7 +7,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from attendai_vision.services import interactions
-from tests.conftest import Harness, auth, elevated_token, kiosk_token, make_face
+from tests.conftest import (
+    Harness,
+    auth,
+    elevated_token,
+    install_roster,
+    kiosk_token,
+    make_face,
+    roster_payload,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -274,3 +282,70 @@ def test_models_missing_returns_503(ready: Harness, session: tuple[TestClient, s
     assert r.json()["error"]["code"] == "models_unavailable"
     e = client.post("/enrol/start", json={"studentId": "s1"}, headers=auth(bio))
     assert e.status_code == 503
+
+
+def face_identify(client: TestClient, kiosk: str) -> dict:  # type: ignore[type-arg]
+    start = client.post("/checkin/face/identify", headers=auth(kiosk))
+    assert start.status_code == 200, start.text
+    data = start.json()["data"]
+    r = client.post(f"/checkin/face/{data['interactionId']}/verify", headers=auth(kiosk))
+    assert r.status_code == 200, r.text
+    return r.json()["data"]  # type: ignore[no-any-return]
+
+
+def test_identify_checks_in_without_a_code(
+    ready: Harness, session: tuple[TestClient, str, str]
+) -> None:
+    client, kiosk, bio = session
+    enrol(client, bio, "s1")
+    ready.provider.person = 2
+    enrol(client, bio, "s2")
+    result = face_identify(client, kiosk)
+    assert result["result"] == "checked_in"
+    assert result["student"] == {"displayName": "Student s2"}
+    event = ready.runtime.events.due(ready.clock.wall())[0]
+    assert event["method"] == "face"
+    assert event["studentId"] == "s2"
+
+
+def test_identify_refuses_a_stranger(ready: Harness, session: tuple[TestClient, str, str]) -> None:
+    client, kiosk, bio = session
+    enrol(client, bio, "s1")
+    ready.provider.person = 9
+    assert face_identify(client, kiosk) == {"result": "rejected", "reason": "not_identified"}
+    assert ready.runtime.events.counts()["pending"] == 0
+
+
+def test_identify_refuses_when_two_students_look_alike(
+    ready: Harness, session: tuple[TestClient, str, str]
+) -> None:
+    client, kiosk, bio = session
+    enrol(client, bio, "s1")
+    enrol(client, bio, "s2")  # same fake person: indistinguishable
+    assert face_identify(client, kiosk)["reason"] == "not_identified"
+    assert ready.runtime.events.counts()["pending"] == 0
+
+
+def test_identify_skips_students_whose_consent_was_withdrawn(
+    ready: Harness, session: tuple[TestClient, str, str]
+) -> None:
+    client, kiosk, bio = session
+    enrol(client, bio, "s1")
+    start = client.post("/checkin/face/identify", headers=auth(kiosk))
+    assert start.status_code == 200
+    install_roster(
+        ready,
+        roster_payload(
+            ready.clock.wall(), pin_hash=None, version="v2", consent={"s1": False, "s2": True}
+        ),
+    )
+    interaction_id = start.json()["data"]["interactionId"]
+    r = client.post(f"/checkin/face/{interaction_id}/verify", headers=auth(kiosk))
+    assert r.json()["data"]["reason"] == "not_identified"
+
+
+def test_identify_needs_someone_enrolled(session: tuple[TestClient, str, str]) -> None:
+    client, kiosk, _ = session
+    r = client.post("/checkin/face/identify", headers=auth(kiosk))
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "identify_unavailable"

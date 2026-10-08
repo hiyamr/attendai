@@ -94,6 +94,12 @@ def face_start(body: FaceStartBody, runtime: RuntimeDep, token: KioskToken) -> d
     return ok(runtime.interactions.start_checkin(body.studentCode, token.digest))
 
 
+@router.post("/checkin/face/identify")
+def face_identify(runtime: RuntimeDep, token: KioskToken) -> dict[str, Any]:
+    """Start a face check-in without a code. The camera opens only because someone tapped."""
+    return ok(runtime.interactions.start_identify(token.digest))
+
+
 @router.get("/interactions/{interaction_id}/feedback")
 def feedback(interaction_id: str, runtime: RuntimeDep, token: KioskToken) -> dict[str, Any]:
     return ok(runtime.interactions.feedback(interaction_id, token.digest))
