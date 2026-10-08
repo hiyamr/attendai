@@ -51,8 +51,9 @@ const QUESTIONS: { q: string; a: React.ReactNode }[] = [
 		a: (
 			<p>
 				We don&apos;t know yet in numbers, because accuracy hasn&apos;t been measured in a published study.
-				The match threshold can be adjusted, and uncertain matches are rejected so the student uses their PIN
-				instead. Liveness checks are experimental and won&apos;t stop someone using a photo.
+				The match threshold can be adjusted, and when the kiosk isn&apos;t sure it asks for the student&apos;s
+				code, or they use their PIN. Liveness checks are experimental and won&apos;t stop someone using a
+				photo.
 			</p>
 		),
 	},

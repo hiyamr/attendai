@@ -146,10 +146,10 @@ export default function FeaturesPage() {
 							ones such as 123456 are refused. A tutor can also mark a student from the session page.
 						</p>
 						<p>
-							Adults who agree to it can use face verification instead of the PIN. They still type their code,
-							and the kiosk compares their face with the one enrolled for that code only. It is experimental
-							and off until an administrator switches it on.{" "}
-							<TextLink href="/privacy">How face verification works</TextLink>
+							Adults who agree to it can check in by face instead. They tap the button and look at the camera,
+							and the kiosk compares them only with the students enrolled for the session that&apos;s open. If
+							it isn&apos;t sure, it asks for their code. It is experimental and off until an administrator
+							switches it on. <TextLink href="/privacy">How face verification works</TextLink>
 						</p>
 					</Block>
 

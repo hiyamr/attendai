@@ -22,8 +22,8 @@ const METHODS = [
 		body: "For a forgotten PIN or a first visit. The tutor marks the student from the session page on a phone or laptop.",
 	},
 	{
-		title: "Face verification, if they want it",
-		body: "Adults who agree can check in by face. They still type their code, and the camera only checks that they are the person the code belongs to. It's experimental, so the PIN is always there as well.",
+		title: "Face check-in, if they want it",
+		body: "Adults who agree can check in by looking at the camera. The kiosk only compares them with the students booked into that session, and asks for their code when it isn't sure. It's experimental, so the PIN is always there as well.",
 	},
 ];
 

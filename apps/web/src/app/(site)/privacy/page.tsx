@@ -11,16 +11,21 @@ export const metadata: Metadata = {
 const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 	{
 		id: "what-it-is",
-		title: "What face verification is",
+		title: "How face check-in works",
 		body: (
 			<>
 				<p>
-					It is one-to-one verification. A student types their student code, and the kiosk checks whether
-					their face matches the template enrolled for that code.
+					A student taps the face button and looks at the camera. The kiosk compares them with the students
+					who are expected in the session that&apos;s open, have agreed to it and are enrolled on that device.
+					That is usually 10 to 30 people, and never more than 60.
 				</p>
 				<p>
-					It doesn&apos;t look for faces in a crowd or try to work out who someone is. The camera runs only
-					when a person starts a check-in or an enrolment.
+					It only picks someone when one student matches clearly and nobody else comes close. Otherwise it
+					asks for their student code and checks their face against that one student.
+				</p>
+				<p>
+					It doesn&apos;t look for faces in a crowd or search everyone in your organisation. The camera runs
+					only when a person starts a check-in or an enrolment.
 				</p>
 			</>
 		),
