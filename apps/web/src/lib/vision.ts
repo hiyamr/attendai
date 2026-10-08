@@ -180,6 +180,7 @@ export const HINTS: Record<string, string> = {
 
 export const REJECTIONS: Record<string, string> = {
 	not_matched: "We couldn't confirm it's you. Try again, or use your PIN.",
+	not_identified: "We couldn't tell who you are. Enter your student code and we'll check again.",
 	no_face: "We couldn't see a face. Look straight at the camera and try again.",
 	multiple_faces: "More than one person was in view. Step in on your own and try again.",
 	too_dark: "It was too dark to check. Find better light and try again, or use your PIN.",

@@ -45,7 +45,9 @@ type Screen =
 	| { kind: "ready" }
 	| { kind: "code"; method: "face" | "pin" }
 	| { kind: "pin"; code: string }
-	| { kind: "face"; code: string; interactionId: string; streamTicket: string }
+	// code is null when the student tapped face check-in without a code: the service picks them
+	// out from this session's enrolled students, and asks for the code if it isn't sure.
+	| { kind: "face"; code: string | null; interactionId: string; streamTicket: string }
 	| { kind: "result"; result: CheckinResult; method: "face" | "pin" | "manual" }
 	| { kind: "staff" };
 
@@ -483,6 +485,35 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 		});
 	}, [screen]);
 
+	async function startIdentify() {
+		setError(null);
+		setCode("");
+		try {
+			const started = await vision<{ interactionId: string; streamTicket: string }>(
+				"/checkin/face/identify",
+				{
+					json: {},
+				},
+			);
+			setScreen({ kind: "face", code: null, ...started });
+		} catch (caught) {
+			const err = caught instanceof VisionError ? caught : null;
+			if (err?.code === "camera_unavailable" || err?.code === "camera_busy") {
+				setScreen({ kind: "code", method: "pin" });
+				setError("The camera isn't available right now. Check in with your PIN or ask your tutor.");
+				return;
+			}
+			setScreen({ kind: "code", method: "face" });
+			setError(
+				err?.code === "identify_unavailable" || err?.code === "face_unavailable"
+					? "Enter your student code to check in."
+					: err?.code === "no_active_session"
+						? "There's no session open for check-in right now."
+						: (err?.message ?? "Something went wrong."),
+			);
+		}
+	}
+
 	async function submitCode(method: "face" | "pin") {
 		setError(null);
 		if (method === "pin") {
@@ -544,7 +575,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 				<StatusBar status={s ?? null} />
 			</header>
 
-			<main className="flex min-h-0 flex-1 flex-col items-center justify-center gap-[clamp(1rem,3vh,2rem)] overflow-y-auto px-[clamp(1rem,4vw,3rem)] py-[clamp(1rem,3vh,2rem)]">
+			<main className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-[clamp(1rem,3vh,2rem)] overflow-y-auto px-[clamp(1rem,4vw,3rem)] py-[clamp(1rem,3vh,2rem)]">
 				{blocked && screen.kind !== "staff" ? (
 					<BlockedNotice status={s} />
 				) : screen.kind === "ready" ? (
@@ -553,7 +584,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						next={next}
 						timezone={tz}
 						features={s?.features ?? { face: false, pin: true, manual: true }}
-						onStart={(method) => setScreen({ kind: "code", method })}
+						onStart={(method) => (method === "face" ? startIdentify() : setScreen({ kind: "code", method }))}
 					/>
 				) : screen.kind === "code" ? (
 					<div className="flex w-full flex-col items-center gap-4">
@@ -612,10 +643,23 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 							}}
 						/>
 						<div className="flex flex-wrap justify-center gap-3">
+							{screen.code === null ? (
+								<Button
+									variant="outline"
+									size="xl"
+									onClick={() => setScreen({ kind: "code", method: "face" })}
+								>
+									Enter my code instead
+								</Button>
+							) : null}
 							<Button
 								variant="outline"
 								size="xl"
-								onClick={() => setScreen({ kind: "pin", code: screen.code })}
+								onClick={() =>
+									screen.code === null
+										? setScreen({ kind: "code", method: "pin" })
+										: setScreen({ kind: "pin", code: screen.code })
+								}
 							>
 								<Keyboard />
 								Use my PIN instead
