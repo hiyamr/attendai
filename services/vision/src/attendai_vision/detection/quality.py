@@ -16,6 +16,7 @@ Hint = Literal[
     "too_far",
     "too_close",
     "turn_head",
+    "turn_back",
     "hold_still",
 ]
 

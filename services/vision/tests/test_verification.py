@@ -100,10 +100,12 @@ def test_enrolment_rejects_mixed_people_and_too_few_frames() -> None:
 
 def test_head_turn_challenge_sequence() -> None:
     challenge = HeadTurnChallenge()
+    assert challenge.stage == "look_straight" and not challenge.started
     assert not challenge.observe(Pose(0.3, 0, 0)), "must start frontal"
     assert not challenge.observe(Pose(0.0, 0, 0))
     assert not challenge.observe(Pose(0.1, 0, 0))
     assert not challenge.observe(Pose(-0.3, 0, 0))
     assert challenge.progress > 0.5
+    assert challenge.stage == "turn_back" and challenge.started
     assert challenge.observe(Pose(0.02, 0, 0))
     assert challenge.passed

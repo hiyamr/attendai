@@ -7,11 +7,14 @@ in any product claim. Disabled unless the organisation enables it in the roster.
 """
 
 from dataclasses import dataclass, field
+from typing import Literal
 
 from attendai_vision.detection.quality import Pose
 
 TURN_YAW = 0.22
 FRONTAL_YAW = 0.08
+
+Stage = Literal["look_straight", "turn", "turn_back", "passed"]
 
 
 @dataclass
@@ -25,6 +28,20 @@ class HeadTurnChallenge:
     @property
     def passed(self) -> bool:
         return self._passed
+
+    @property
+    def stage(self) -> Stage:
+        """What the person should do next."""
+        if self._passed:
+            return "passed"
+        if self._turned:
+            return "turn_back"
+        return "turn" if self._seen_frontal else "look_straight"
+
+    @property
+    def started(self) -> bool:
+        """True once a frontal face was seen, so the person was actually asked to turn."""
+        return self._seen_frontal
 
     @property
     def progress(self) -> float:

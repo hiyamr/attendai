@@ -383,7 +383,14 @@ class InteractionManager:
                 height, width = frame.shape[:2]
                 face = confident[0]
                 it.box = (face.x / width, face.y / height, face.w / width, face.h / height)
-                it.hint = "turn_head"
+                stage = it.liveness.stage
+                it.hint = (
+                    "hold_still"
+                    if stage == "look_straight"
+                    else "turn_back"
+                    if stage == "turn_back"
+                    else "turn_head"
+                )
             else:
                 it.box = None
                 it.hint = "no_face" if not confident else "multiple_faces"
@@ -437,7 +444,10 @@ class InteractionManager:
 
     def _failure_reason(self, it: Interaction) -> str:
         if it.liveness is not None and not it.liveness.passed:
-            return "liveness_failed"
+            # Only blame the head turn when the person was actually asked to do it.
+            if it.multiple_faces_last:
+                return "multiple_faces"
+            return "liveness_incomplete" if it.liveness.started else "no_face"
         if it.multiple_faces_last:
             return "multiple_faces"
         return _HINT_TO_REASON.get(it.hint or "", "timeout")

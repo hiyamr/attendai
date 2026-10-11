@@ -245,7 +245,10 @@ def test_liveness_challenge_when_enabled(
             },
         ),
     )
-    assert face_checkin(client, kiosk)["reason"] == "liveness_failed"
+    # The fake face looks straight ahead and never turns: the challenge started but wasn't done.
+    assert face_checkin(client, kiosk)["reason"] == "liveness_incomplete"
+    ready.detector.faces = []
+    assert face_checkin(client, kiosk)["reason"] == "no_face", "no face is not a failed turn"
 
 
 def test_face_feature_disabled(

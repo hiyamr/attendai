@@ -174,7 +174,8 @@ export const HINTS: Record<string, string> = {
 	too_blurry: "Hold still for a moment",
 	too_far: "Come a little closer",
 	too_close: "Move back a little",
-	turn_head: "Turn your head slowly to one side",
+	turn_head: "Now turn your head slowly to one side",
+	turn_back: "And back to the camera",
 	hold_still: "Look straight at the camera",
 };
 
@@ -190,6 +191,8 @@ export const REJECTIONS: Record<string, string> = {
 	too_close: "You were too close to the camera. Move back a little and try again.",
 	not_facing: "We need you looking straight at the camera. Try again.",
 	liveness_failed: "The movement check didn't pass. Try again, or use your PIN.",
+	liveness_incomplete:
+		"We didn't see the head turn. Look at the camera, turn your head to one side when asked, then look back.",
 	invalid_pin: "That code and PIN don't match. Check both and try again.",
 	locked: "Too many attempts. Wait a few minutes or ask a tutor.",
 	unknown_code: "We don't recognise that student code.",
