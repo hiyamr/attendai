@@ -28,13 +28,41 @@ export function FaceCapture({
 }) {
 	const [feedback, setFeedback] = useState<Feedback | null>(null);
 	const [streamFailed, setStreamFailed] = useState(false);
+	// One check per interaction. The effect below can run more than once for the same interaction
+	// (React remounts components in development, and parents re-render), so the check is started
+	// once and cancelled only when the screen has really gone away.
+	const startedFor = useRef<string | null>(null);
 	const finished = useRef(false);
+	const alive = useRef(false);
+	const pendingCancel = useRef(0);
+	const handlers = useRef({ run, onResult, onError });
+	handlers.current = { run, onResult, onError };
 
 	useEffect(() => {
-		finished.current = false;
+		window.clearTimeout(pendingCancel.current);
+		alive.current = true;
+		if (startedFor.current !== interactionId) {
+			startedFor.current = interactionId;
+			finished.current = false;
+			handlers.current
+				.run()
+				.then((result) => {
+					finished.current = true;
+					if (alive.current) handlers.current.onResult(result);
+				})
+				.catch((error: unknown) => {
+					finished.current = true;
+					if (!alive.current) return;
+					handlers.current.onError(
+						error instanceof VisionError
+							? error
+							: new VisionError(0, "unknown_error", "Something went wrong during the check."),
+					);
+				});
+		}
 		let timer = 0;
 		const poll = async () => {
-			if (finished.current) return;
+			if (finished.current || !alive.current) return;
 			try {
 				setFeedback(await vision<Feedback>(`/interactions/${interactionId}/feedback`, { token }));
 			} catch {
@@ -43,29 +71,20 @@ export function FaceCapture({
 			timer = window.setTimeout(poll, 300);
 		};
 		void poll();
-		run()
-			.then((result) => {
-				finished.current = true;
-				onResult(result);
-			})
-			.catch((error: unknown) => {
-				finished.current = true;
-				onError(
-					error instanceof VisionError
-						? error
-						: new VisionError(0, "unknown_error", "Something went wrong during the check."),
-				);
-			});
 		return () => {
 			window.clearTimeout(timer);
-			if (!finished.current) {
-				finished.current = true;
-				void vision(`/interactions/${interactionId}/cancel`, { method: "POST", json: {}, token }).catch(
-					() => undefined,
-				);
-			}
+			// Wait a moment before cancelling: an immediate remount picks the same check back up.
+			pendingCancel.current = window.setTimeout(() => {
+				alive.current = false;
+				if (!finished.current) {
+					finished.current = true;
+					void vision(`/interactions/${interactionId}/cancel`, { method: "POST", json: {}, token }).catch(
+						() => undefined,
+					);
+				}
+			}, 200);
 		};
-	}, [interactionId, run, token, onResult, onError]);
+	}, [interactionId, token]);
 
 	const hint = feedback?.hint ? (HINTS[feedback.hint] ?? "Look at the camera") : "Look at the camera";
 	const ready = feedback?.state === "ready" || feedback?.state === "verifying";
