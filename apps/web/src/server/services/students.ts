@@ -53,11 +53,14 @@ export const studentInputSchema = z.object({
 	email: z.email("Enter a valid email address.").max(160).optional().or(z.literal("")),
 	notes: z.string().trim().max(2000).optional(),
 	groupIds: z.array(z.string()).max(50).optional(),
+	/** Records face check-in consent at creation. Only used when adding a student. */
+	biometricConsent: z.boolean().optional(),
 });
 export type StudentInput = z.infer<typeof studentInputSchema>;
 
 /** Partial updates must not fall back to creation defaults, or omitted fields would be reset. */
 export const studentUpdateSchema = studentInputSchema
+	.omit({ biometricConsent: true })
 	.extend({ familyName: z.string().trim().max(80) })
 	.partial();
 
@@ -379,6 +382,14 @@ export async function createStudent(ctx: MemberContext, input: StudentInput) {
 	if (!created) throw new Error("Student was not created");
 	if (input.groupIds?.length) await syncGroups(ctx, created.id, input.groupIds);
 	await audit(db, ctx, { action: "student.created", entityType: "student", entityId: created.id });
+	if (input.biometricConsent) {
+		await recordConsent(ctx, created.id, {
+			action: "granted",
+			evidence: "Recorded when the student was added",
+			confirmAdult: true,
+		});
+		return { ...created, biometricConsent: true };
+	}
 	return created;
 }
 

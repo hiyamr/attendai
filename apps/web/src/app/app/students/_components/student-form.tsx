@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { ButtonLink } from "@/components/app/button-link";
 
-import { FieldShell } from "@/components/app/form-controls";
+import { FieldShell, ToggleRow } from "@/components/app/form-controls";
 import { useOrg } from "@/components/app/org-context";
 import { FormAlert, TextField } from "@/components/auth/form-bits";
 import { ApiError, api, errorMessage } from "@/lib/api";
@@ -29,14 +29,18 @@ const baseSchema = z.object({
 	email: z.union([z.literal(""), z.email("Enter a valid email address, or leave it blank.")]),
 	notes: z.string().max(2000, "Keep notes under 2,000 characters."),
 	groupIds: z.array(z.string()),
+	biometricConsent: z.boolean(),
 });
 type Values = z.infer<typeof baseSchema>;
 
 export function StudentForm({
 	groups,
 	student,
+	faceAvailable = false,
 }: {
 	groups: GroupOption[];
+	/** Shows the face check-in consent switch when adding a student. */
+	faceAvailable?: boolean;
 	student?: {
 		id: string;
 		givenName: string;
@@ -68,6 +72,7 @@ export function StudentForm({
 			email: student?.email ?? "",
 			notes: student?.notes ?? "",
 			groupIds: (student?.groupIds ?? []).filter((id) => available.has(id)),
+			biometricConsent: true,
 		},
 	});
 	const errors = form.formState.errors;
@@ -95,7 +100,7 @@ export function StudentForm({
 					} else {
 						const created = await api<{ id: string; code: string }>("/students", {
 							method: "POST",
-							json: payload,
+							json: { ...payload, biometricConsent: faceAvailable && values.biometricConsent },
 						});
 						toast.success(`Student added with code ${created.code}.`);
 						router.push(`/app/students/${created.id}` as never);
@@ -189,6 +194,23 @@ export function StudentForm({
 					{...form.register("notes")}
 				/>
 			</FieldShell>
+
+			{!student && faceAvailable ? (
+				<Controller
+					control={form.control}
+					name="biometricConsent"
+					render={({ field }) => (
+						<div className="rounded-lg border px-4">
+							<ToggleRow
+								title="Agreed to face check-in"
+								description="Leave this on only for adults who have said yes. Turn it off if they haven't agreed or you haven't asked yet. You can change it later from their profile."
+								checked={field.value}
+								onCheckedChange={field.onChange}
+							/>
+						</div>
+					)}
+				/>
+			) : null}
 
 			<div className="flex flex-wrap gap-2 border-t pt-5">
 				<Button type="submit" disabled={form.formState.isSubmitting}>

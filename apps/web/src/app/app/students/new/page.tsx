@@ -5,6 +5,7 @@ import Link from "next/link";
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
 import { getMemberContext } from "@/server/context";
 import { groupOptions } from "@/server/services/groups";
+import { getSettings } from "@/server/services/organisation";
 
 import { StudentForm } from "../_components/student-form";
 
@@ -13,7 +14,7 @@ export const metadata: Metadata = { title: "Add student" };
 export default async function NewStudentPage() {
 	const ctx = await getMemberContext();
 	if (!ctx) return null;
-	const groups = await groupOptions(ctx);
+	const [groups, settings] = await Promise.all([groupOptions(ctx), getSettings(ctx.organizationId)]);
 	const allowed = can(ctx.role, "students.write");
 	const tutorWithoutGroups = ctx.role === "tutor" && groups.length === 0;
 
@@ -21,7 +22,7 @@ export default async function NewStudentPage() {
 		<div>
 			<PageHeader
 				title="Add student"
-				description="Enter their name now. You can set a PIN and record face verification consent from their profile afterwards."
+				description="Enter their name now. You can set a PIN and enrol their face from their profile afterwards."
 				back={{ href: "/app/students", label: "Students" }}
 			/>
 			{!allowed || tutorWithoutGroups ? (
@@ -40,7 +41,7 @@ export default async function NewStudentPage() {
 					</EmptyNote>
 				</div>
 			) : (
-				<StudentForm groups={groups} />
+				<StudentForm groups={groups} faceAvailable={settings.biometricEnabled} />
 			)}
 		</div>
 	);
