@@ -113,6 +113,7 @@ export type Health = {
 	version: string;
 	paired: boolean;
 	revoked: boolean;
+	deviceId?: string | null;
 	ready: { camera: boolean; models: boolean; keyring: boolean };
 };
 

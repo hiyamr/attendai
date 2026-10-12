@@ -13,6 +13,7 @@ import { getSettings } from "@/server/services/organisation";
 import { getStudent } from "@/server/services/students";
 
 import { loadOr404 } from "../../_list/server";
+import { FaceEnrol } from "../_components/face-enrol";
 import { FaceState } from "../_components/face-state";
 import { ConsentControls, PinControls, ProfileActions } from "../_components/profile-controls";
 
@@ -226,10 +227,18 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
 								) : null}
 							</div>
 							<p className="text-muted-foreground">
-								Optional, and only for adult volunteers who agree. Enrolment happens at a kiosk with a staff
-								member present, and the face data stays on that device. PIN and tutor check-in always work
-								instead.
+								Optional, and only for adult volunteers who agree. Enrol them at the kiosk, or here when this
+								page is open on the kiosk computer. The face data stays on that device. PIN and tutor check-in
+								always work instead.
 							</p>
+							{settings.biometricEnabled ? (
+								<FaceEnrol
+									studentId={student.id}
+									studentName={student.name}
+									consent={student.biometricConsent}
+									archived={archived}
+								/>
+							) : null}
 						</div>
 						<div className="border-t px-4 py-3">
 							<h3 className="text-sm font-medium">Enrolled on devices</h3>
