@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from attendai_vision import __version__
 from attendai_vision.api.deps import AnyToken, KioskToken, RuntimeDep
-from attendai_vision.api.schemas import ElevateBody, PairBody, UnlockBody, ok
+from attendai_vision.api.schemas import ElevateBody, GrantBody, PairBody, UnlockBody, ok
 from attendai_vision.errors import ApiError
 from attendai_vision.runtime import Runtime
 from attendai_vision.security.elevation import ElevationError
@@ -57,6 +57,9 @@ def health(runtime: RuntimeDep) -> dict[str, Any]:
             "version": __version__,
             "paired": info.paired,
             "revoked": info.revoked,
+            # Lets a signed-in dashboard on this computer ask the server for a grant bound to this
+            # device. Only allowed origins can read it (see the origin guard).
+            "deviceId": info.device_id if info.paired else None,
             "ready": {
                 "camera": camera_status in ("ready", "in_use"),
                 "models": runtime.models.ready,
@@ -126,32 +129,49 @@ def _clear_pin_lock(runtime: Runtime, scopes: frozenset[str], actor: str | None)
         runtime.audit.record("kiosk_pin_lock_cleared", actor)
 
 
-@router.post("/elevate")
-def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
+@router.post("/elevate/grant")
+def elevate_with_grant(body: GrantBody, runtime: RuntimeDep) -> dict[str, Any]:
+    """Swap a server-signed staff grant for a local token without unlocking the kiosk first.
+
+    Used by the dashboard on the device's own computer. The grant is signed by the server for
+    this device and a signed-in member, expires within minutes and can be used once, so it is a
+    stronger credential than the kiosk token the other route also asks for.
+    """
+    return _grant_token(runtime, body.grant)
+
+
+def _grant_token(runtime: Runtime, grant_jws: str) -> dict[str, Any]:
     info = runtime.device.load()
     if not info.paired or info.revoked or info.organization_id is None:
         raise ApiError(409, "not_paired", "This device is not paired.")
-    if body.grant is not None:
-        try:
-            grant = runtime.elevation.verify(
-                body.grant,
-                keys=info.signing_keys,
-                device_id=info.device_id or "",
-                organization_id=info.organization_id,
-                now=runtime.clock_trust.status().now,
-            )
-        except ElevationError as exc:
-            raise ApiError(403, "invalid_grant", "This staff authorisation is not valid.") from exc
-        scopes = frozenset({KIOSK, *grant.scopes})
-        issued = runtime.tokens.issue(
-            scopes, ELEVATED_TTL, actor_member_id=grant.memberId, actor_name=grant.memberName
+    try:
+        grant = runtime.elevation.verify(
+            grant_jws,
+            keys=info.signing_keys,
+            device_id=info.device_id or "",
+            organization_id=info.organization_id,
+            now=runtime.clock_trust.status().now,
         )
-        runtime.audit.record(
-            "elevation", grant.memberId, {"scopes": sorted(grant.scopes), "method": "grant"}
-        )
-        _clear_pin_lock(runtime, scopes, grant.memberId)
-        return _token_response(issued, {"memberName": grant.memberName})
+    except ElevationError as exc:
+        raise ApiError(403, "invalid_grant", "This staff authorisation is not valid.") from exc
+    scopes = frozenset({KIOSK, *grant.scopes})
+    issued = runtime.tokens.issue(
+        scopes, ELEVATED_TTL, actor_member_id=grant.memberId, actor_name=grant.memberName
+    )
+    runtime.audit.record(
+        "elevation", grant.memberId, {"scopes": sorted(grant.scopes), "method": "grant"}
+    )
+    _clear_pin_lock(runtime, scopes, grant.memberId)
+    return _token_response(issued, {"memberName": grant.memberName})
 
+
+@router.post("/elevate")
+def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
+    if body.grant is not None:
+        return _grant_token(runtime, body.grant)
+    info = runtime.device.load()
+    if not info.paired or info.revoked or info.organization_id is None:
+        raise ApiError(409, "not_paired", "This device is not paired.")
     assert body.memberId is not None
     assert body.pin is not None
     key = f"staff:{runtime.roster.code_lookup(body.memberId)}"

@@ -250,7 +250,12 @@ class InteractionManager:
         self._models()
         student = self._roster.student(student_id)
         if student is None:
-            raise ApiError(404, "student_not_found", "This student is not on the current roster.")
+            raise ApiError(
+                404,
+                "student_not_found",
+                "This student is not on this device yet. "
+                "They need a session on it in the next few days.",
+            )
         if not student.biometric_consent:
             raise ApiError(
                 409,

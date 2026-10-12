@@ -1,3 +1,4 @@
+import contextlib
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
@@ -69,9 +70,15 @@ def students(
 
 
 @router.post("/enrol/start")
-def enrol_start(
+async def enrol_start(
     body: EnrolStartBody, runtime: RuntimeDep, token: BiometricAdminToken
 ) -> dict[str, Any]:
+    known = runtime.roster.student(body.studentId)
+    if known is None or not known.biometric_consent:
+        # The student, their session or their consent may have changed on the server moments ago:
+        # fetch the latest roster once before deciding.
+        with contextlib.suppress(Exception):
+            await runtime.sync.pull_roster(force=True)
     return ok(
         runtime.interactions.start_enrolment(body.studentId, token.digest, token.actor_member_id)
     )

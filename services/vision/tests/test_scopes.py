@@ -248,3 +248,42 @@ def test_staff_unlock_needs_kiosk_token_and_shares_the_lockout(ready: Harness) -
         assert r.status_code == 429
         assert client.post("/staff/unlock", json=body, headers=auth(kiosk)).status_code == 429
         assert client.post("/kiosk/unlock", json=body).status_code == 429
+
+
+def test_signed_grant_works_without_kiosk_token_once(ready: Harness) -> None:
+    from tests.conftest import elevation_grant
+
+    grant = elevation_grant(
+        ready.keys, ready.clock.wall(), ["biometric_admin"], nonce="nonce-dashboard-000001"
+    )
+    with ready.client() as client:
+        r = client.post("/elevate/grant", json={"grant": grant})
+        assert r.status_code == 200, r.text
+        data = r.json()["data"]
+        assert data["scopes"] == ["kiosk", "biometric_admin"]
+        token = data["token"]
+        assert client.get("/students?purpose=enrolment", headers=auth(token)).status_code == 200
+        assert client.get("/cameras", headers=auth(token)).status_code == 403
+        replay = client.post("/elevate/grant", json={"grant": grant})
+        assert replay.status_code == 403
+        assert replay.json()["error"]["code"] == "invalid_grant"
+        forged = client.post("/elevate/grant", json={"grant": "a.b.c"})
+        assert forged.status_code == 403
+
+
+def test_health_names_the_paired_device(ready: Harness) -> None:
+    with ready.client() as client:
+        device_id = client.get("/health").json()["data"]["deviceId"]
+    assert device_id == ready.runtime.device.load().device_id
+
+
+@respx.mock
+def test_enrol_fetches_a_fresh_roster_for_an_unknown_student(ready: Harness) -> None:
+    roster = respx.get(f"{SERVER}/api/v1/device/roster").mock(return_value=httpx.Response(503))
+    with ready.client() as client:
+        kiosk = kiosk_token(client)
+        bio = elevated_token(client, ready, kiosk, "biometric_admin", "nonce-enrol-refresh-01")
+        r = client.post("/enrol/start", json={"studentId": "s_new"}, headers=auth(bio))
+    assert roster.called
+    assert r.status_code == 404
+    assert r.json()["error"]["code"] == "student_not_found"

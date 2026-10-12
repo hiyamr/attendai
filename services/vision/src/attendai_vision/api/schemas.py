@@ -17,6 +17,10 @@ class UnlockBody(_Body):
     adminPassphrase: str = Field(min_length=1, max_length=256)
 
 
+class GrantBody(_Body):
+    grant: str = Field(min_length=1, max_length=8192)
+
+
 class ElevateBody(_Body):
     grant: str | None = Field(default=None, max_length=8192)
     memberId: str | None = Field(default=None, max_length=128)
