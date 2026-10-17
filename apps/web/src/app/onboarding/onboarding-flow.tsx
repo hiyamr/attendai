@@ -777,7 +777,8 @@ function DeviceStep({
 					<div className="space-y-1.5">
 						<p>
 							Open the kiosk, enter the code and choose a device passphrase. Keep the passphrase somewhere
-							safe; staff need it to unlock the kiosk.
+							safe; staff need it to start the kiosk. For the staff tools, each person sets their own kiosk
+							passphrase in Settings, then Profile.
 						</p>
 						<Link
 							href="/kiosk"

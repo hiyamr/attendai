@@ -1,6 +1,6 @@
 "use client";
 
-import { PIN_MAX_LENGTH, validatePin } from "@attendai/shared/pin";
+import { PASSPHRASE_MAX_LENGTH, PASSPHRASE_MIN_LENGTH, validateKioskPassphrase } from "@attendai/shared/pin";
 import { Button } from "@attendai/ui/components/button";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { useRouter } from "next/navigation";
@@ -84,34 +84,34 @@ export function NameForm({ name, email }: { name: string; email: string }) {
 	);
 }
 
-export function KioskPinForm({ hasPin }: { hasPin: boolean }) {
+export function KioskPassphraseForm({ hasPassphrase }: { hasPassphrase: boolean }) {
 	const router = useRouter();
-	const [editing, setEditing] = useState(!hasPin);
-	const [pin, setPin] = useState("");
+	const [editing, setEditing] = useState(!hasPassphrase);
+	const [passphrase, setPassphrase] = useState("");
 	const [confirm, setConfirm] = useState("");
-	const [errors, setErrors] = useState<{ pin?: string; confirm?: string; form?: string }>({});
+	const [errors, setErrors] = useState<{ passphrase?: string; confirm?: string; form?: string }>({});
 	const [pending, setPending] = useState(false);
 	const [removeOpen, setRemoveOpen] = useState(false);
 
-	const showForm = editing || !hasPin;
+	const showForm = editing || !hasPassphrase;
 
 	async function save(e: React.FormEvent) {
 		e.preventDefault();
-		const problem = validatePin(pin);
+		const problem = validateKioskPassphrase(passphrase);
 		if (problem) {
-			setErrors({ pin: problem });
+			setErrors({ passphrase: problem });
 			return;
 		}
-		if (pin !== confirm) {
-			setErrors({ confirm: "The two PINs don't match." });
+		if (passphrase !== confirm) {
+			setErrors({ confirm: "The two passphrases don't match." });
 			return;
 		}
 		setPending(true);
 		setErrors({});
 		try {
-			await api("/me/kiosk-pin", { method: "PUT", json: { pin } });
-			toast.success(hasPin ? "Kiosk PIN changed" : "Kiosk PIN set");
-			setPin("");
+			await api("/me/kiosk-passphrase", { method: "PUT", json: { passphrase } });
+			toast.success(hasPassphrase ? "Kiosk passphrase changed" : "Kiosk passphrase set");
+			setPassphrase("");
 			setConfirm("");
 			setEditing(false);
 			router.refresh();
@@ -124,50 +124,49 @@ export function KioskPinForm({ hasPin }: { hasPin: boolean }) {
 
 	return (
 		<Panel
-			title="Kiosk staff PIN"
-			description="Lets you unlock staff check-in on a kiosk when the internet is down. It can't be used for enrolling faces or changing device settings, which always need you signed in."
+			title="Kiosk passphrase"
+			description="Your own passphrase for the staff tools on a kiosk. Each person has their own, so the kiosk records who checked students in, enrolled a face or changed a setting. It works without the internet too."
 		>
 			{showForm ? (
 				<form onSubmit={save} className="space-y-4" noValidate>
-					<div className="grid max-w-md gap-4 sm:grid-cols-2">
+					<div className="grid max-w-xl gap-4 sm:grid-cols-2">
 						<TextField
-							label={hasPin ? "New PIN" : "PIN"}
+							label={hasPassphrase ? "New passphrase" : "Passphrase"}
 							type="password"
-							inputMode="numeric"
 							autoComplete="new-password"
-							maxLength={PIN_MAX_LENGTH}
-							value={pin}
-							onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-							error={errors.pin}
-							hint="6 to 8 digits"
+							maxLength={PASSPHRASE_MAX_LENGTH}
+							value={passphrase}
+							onChange={(e) => setPassphrase(e.target.value)}
+							error={errors.passphrase}
+							hint={`At least ${PASSPHRASE_MIN_LENGTH} characters. A few words together works well.`}
 						/>
 						<TextField
-							label="Repeat PIN"
+							label="Repeat passphrase"
 							type="password"
-							inputMode="numeric"
 							autoComplete="new-password"
-							maxLength={PIN_MAX_LENGTH}
+							maxLength={PASSPHRASE_MAX_LENGTH}
 							value={confirm}
-							onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ""))}
+							onChange={(e) => setConfirm(e.target.value)}
 							error={errors.confirm}
 						/>
 					</div>
 					<p className="text-muted-foreground text-xs">
-						Avoid simple patterns like 123456. Paired devices pick up the new PIN at their next sync.
+						Don&apos;t share it. Paired devices pick up a new passphrase straight away when you next open the
+						staff tools, or at their next sync.
 					</p>
 					{errors.form ? <FormAlert>{errors.form}</FormAlert> : null}
 					<div className="flex flex-wrap gap-2">
-						<Button type="submit" disabled={pending || pin.length === 0}>
+						<Button type="submit" disabled={pending || passphrase.length === 0}>
 							{pending ? <Spinner /> : null}
-							{hasPin ? "Change PIN" : "Set PIN"}
+							{hasPassphrase ? "Change passphrase" : "Set passphrase"}
 						</Button>
-						{hasPin ? (
+						{hasPassphrase ? (
 							<Button
 								type="button"
 								variant="ghost"
 								onClick={() => {
 									setEditing(false);
-									setPin("");
+									setPassphrase("");
 									setConfirm("");
 									setErrors({});
 								}}
@@ -179,13 +178,13 @@ export function KioskPinForm({ hasPin }: { hasPin: boolean }) {
 				</form>
 			) : (
 				<div className="flex flex-wrap items-center justify-between gap-3">
-					<p className="text-sm">You have a kiosk PIN.</p>
+					<p className="text-sm">You have a kiosk passphrase.</p>
 					<div className="flex gap-2">
 						<Button variant="outline" onClick={() => setEditing(true)}>
-							Change PIN
+							Change passphrase
 						</Button>
 						<Button variant="destructive-outline" onClick={() => setRemoveOpen(true)}>
-							Remove PIN
+							Remove
 						</Button>
 					</div>
 				</div>
@@ -193,13 +192,13 @@ export function KioskPinForm({ hasPin }: { hasPin: boolean }) {
 			<ConfirmDialog
 				open={removeOpen}
 				onOpenChange={setRemoveOpen}
-				title="Remove your kiosk PIN?"
-				description="You won't be able to unlock staff check-in on a kiosk while it is offline. Devices drop the PIN at their next sync."
-				confirmLabel="Remove PIN"
+				title="Remove your kiosk passphrase?"
+				description="You won't be able to open the staff tools on a kiosk until you set a new one. Devices drop it at their next sync."
+				confirmLabel="Remove passphrase"
 				destructive
 				onConfirm={async () => {
-					await api("/me/kiosk-pin", { method: "DELETE" });
-					toast.success("Kiosk PIN removed");
+					await api("/me/kiosk-passphrase", { method: "DELETE" });
+					toast.success("Kiosk passphrase removed");
 					setEditing(true);
 					router.refresh();
 				}}

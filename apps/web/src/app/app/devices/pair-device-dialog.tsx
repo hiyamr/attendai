@@ -171,7 +171,8 @@ export function PairDeviceDialog({
 								</p>,
 								<p key="3">
 									Enter the code and choose a device passphrase. Keep the passphrase somewhere safe, because
-									staff need it to unlock the kiosk.
+									staff need it to start the kiosk. The staff tools use each person&apos;s own kiosk
+									passphrase, which they set in Settings, then Profile.
 								</p>,
 							]}
 						/>

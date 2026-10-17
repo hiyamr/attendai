@@ -29,7 +29,7 @@ import type {
 	RosterPayload,
 } from "@attendai/shared/contracts/device";
 import { ELEVATION_PERMISSION, type ElevationScope, isRole } from "@attendai/shared/permissions";
-import { validatePin } from "@attendai/shared/pin";
+import { validateKioskPassphrase } from "@attendai/shared/pin";
 import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -927,19 +927,23 @@ export async function issueElevation(ctx: MemberContext, deviceId: string, scope
 	return signJws(signingKey(), "attendai.elevation+jws", payload);
 }
 
-export async function setKioskPin(ctx: MemberContext, pin: string | null) {
-	if (pin === null) {
+/**
+ * Each staff member's own kiosk passphrase. It opens the staff tools on a device for their role,
+ * and the device logs who did what. Only a one-way hash reaches devices, inside the signed roster.
+ */
+export async function setKioskPassphrase(ctx: MemberContext, passphrase: string | null) {
+	if (passphrase === null) {
 		await db.delete(memberKioskPin).where(eq(memberKioskPin.memberId, ctx.memberId));
 		await audit(db, ctx, {
-			action: "member.kiosk_pin_removed",
+			action: "member.kiosk_passphrase_removed",
 			entityType: "member",
 			entityId: ctx.memberId,
 		});
 		return;
 	}
-	const problem = validatePin(pin);
+	const problem = validateKioskPassphrase(passphrase);
 	if (problem) throw badRequest(problem);
-	const verifier = await hashSecret(pin);
+	const verifier = await hashSecret(passphrase);
 	await db
 		.insert(memberKioskPin)
 		.values({ memberId: ctx.memberId, organizationId: ctx.organizationId, offlineVerifier: verifier })
@@ -947,10 +951,14 @@ export async function setKioskPin(ctx: MemberContext, pin: string | null) {
 			target: memberKioskPin.memberId,
 			set: { offlineVerifier: verifier, version: sql`${memberKioskPin.version} + 1` },
 		});
-	await audit(db, ctx, { action: "member.kiosk_pin_set", entityType: "member", entityId: ctx.memberId });
+	await audit(db, ctx, {
+		action: "member.kiosk_passphrase_set",
+		entityType: "member",
+		entityId: ctx.memberId,
+	});
 }
 
-export async function hasKioskPin(memberId: string) {
+export async function hasKioskPassphrase(memberId: string) {
 	const [row] = await db
 		.select({ id: memberKioskPin.memberId })
 		.from(memberKioskPin)

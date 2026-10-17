@@ -13,3 +13,27 @@ export function validatePin(pin: string): string | null {
 	if (ascending || descending) return "Avoid simple sequences such as 123456.";
 	return null;
 }
+
+/** Personal passphrase a staff member types at the kiosk to open staff tools. */
+export const PASSPHRASE_MIN_LENGTH = 8;
+export const PASSPHRASE_MAX_LENGTH = 128;
+
+const OBVIOUS = new Set([
+	"password",
+	"password1",
+	"12345678",
+	"123456789",
+	"qwertyui",
+	"qwerty123",
+	"attendai",
+	"letmein1",
+]);
+
+export function validateKioskPassphrase(passphrase: string): string | null {
+	if (passphrase.length < PASSPHRASE_MIN_LENGTH) return `Use at least ${PASSPHRASE_MIN_LENGTH} characters.`;
+	if (passphrase.length > PASSPHRASE_MAX_LENGTH) return `Use ${PASSPHRASE_MAX_LENGTH} characters or fewer.`;
+	if (/^(.)\1+$/.test(passphrase)) return "Avoid repeating a single character.";
+	if (OBVIOUS.has(passphrase.toLowerCase()))
+		return "That one is too easy to guess. Try a few words together.";
+	return null;
+}

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { csvRecords, parseCsv, toCsv } from "../src/csv";
 import { can } from "../src/permissions";
-import { validatePin } from "../src/pin";
+import { validateKioskPassphrase, validatePin } from "../src/pin";
 
 describe("csv", () => {
 	it("round-trips quoted values", () => {
@@ -40,5 +40,17 @@ describe("permissions", () => {
 		expect(can("tutor", "devices.elevate.admin")).toBe(false);
 		expect(can("admin", "organisation.delete")).toBe(false);
 		expect(can("owner", "organisation.delete")).toBe(true);
+	});
+});
+
+describe("validateKioskPassphrase", () => {
+	it("accepts a few words", () => {
+		expect(validateKioskPassphrase("blue kettle river")).toBeNull();
+	});
+	it("rejects short, repeated and obvious passphrases", () => {
+		expect(validateKioskPassphrase("short")).toMatch(/at least 8/);
+		expect(validateKioskPassphrase("aaaaaaaaaa")).toMatch(/repeating/);
+		expect(validateKioskPassphrase("Password")).toMatch(/too easy/);
+		expect(validateKioskPassphrase("x".repeat(129) + "y")).toMatch(/128/);
 	});
 });
