@@ -33,7 +33,8 @@ import {
 import { FaceCapture } from "./face-capture";
 
 type Area = "staff" | "biometric_admin" | "device_admin";
-type Token = { token: string; scopes: string[]; expiresAt: string };
+type Token = { token: string; scopes: string[]; expiresAt: string; memberName?: string };
+type StaffMember = { memberId: string; name: string; role: string };
 type RosterStudent = {
 	id: string;
 	code: string;
@@ -65,8 +66,9 @@ const AREAS: Record<Area, { title: string; detail: string; icon: typeof ScanFace
 const PROMPT_IDLE_MS = 45_000;
 
 /**
- * Staff tools. They open only with the device passphrase, every time, and close again after
- * five minutes. Being signed in to AttendAI in this browser does not open them.
+ * Staff tools. Each person opens them with their own kiosk passphrase, every time, so the device
+ * records who did what. They close again after five minutes, and being signed in to AttendAI in
+ * this browser does not open them.
  */
 export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: () => void }) {
 	const [token, setToken] = useState<Token | null>(getElevatedToken());
@@ -112,8 +114,9 @@ export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: (
 				<div>
 					<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff</h2>
 					<p className="text-muted-foreground text-sm">
-						Closes in {Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}. Press Done when
-						you finish.
+						{token.memberName ? `Signed in as ${token.memberName}. ` : ""}Closes in{" "}
+						{Math.floor(remaining / 60)}:{String(remaining % 60).padStart(2, "0")}. Press Done when you
+						finish.
 					</p>
 				</div>
 				<div className="flex gap-2">
@@ -130,21 +133,28 @@ export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: (
 
 			{area === null ? (
 				<div className="grid gap-3 sm:grid-cols-3">
-					{(Object.keys(AREAS) as Area[]).map((key) => {
-						const { title, detail, icon: Icon } = AREAS[key];
-						return (
-							<button
-								key={key}
-								type="button"
-								onClick={() => setArea(key)}
-								className="bg-surface hover:bg-muted focus-visible:ring-ring flex min-h-32 flex-col items-start gap-2 rounded-lg border p-4 text-left outline-none focus-visible:ring-2"
-							>
-								<Icon className="text-primary size-5" />
-								<span className="font-semibold">{title}</span>
-								<span className="text-muted-foreground text-sm">{detail}</span>
-							</button>
-						);
-					})}
+					{(Object.keys(AREAS) as Area[])
+						.filter((key) => token.scopes.includes(key))
+						.map((key) => {
+							const { title, detail, icon: Icon } = AREAS[key];
+							return (
+								<button
+									key={key}
+									type="button"
+									onClick={() => setArea(key)}
+									className="bg-surface hover:bg-muted focus-visible:ring-ring flex min-h-32 flex-col items-start gap-2 rounded-lg border p-4 text-left outline-none focus-visible:ring-2"
+								>
+									<Icon className="text-primary size-5" />
+									<span className="font-semibold">{title}</span>
+									<span className="text-muted-foreground text-sm">{detail}</span>
+								</button>
+							);
+						})}
+					{token.scopes.includes("device_admin") ? null : (
+						<p className="text-muted-foreground text-sm sm:col-span-3">
+							Device settings are for owners and administrators.
+						</p>
+					)}
 					<button
 						type="button"
 						onClick={() => {
@@ -176,6 +186,8 @@ export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: (
 }
 
 function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (token: Token) => void }) {
+	const [staff, setStaff] = useState<StaffMember[] | null>(null);
+	const [memberId, setMemberId] = useState("");
 	const [passphrase, setPassphrase] = useState("");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -191,17 +203,28 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 		return () => window.clearTimeout(idleTimer.current);
 	}, [restartIdle]);
 
+	useEffect(() => {
+		vision<{ staff: StaffMember[] }>("/staff")
+			.then((result) => {
+				setStaff(result.staff);
+				if (result.staff.length === 1) setMemberId(result.staff[0]?.memberId ?? "");
+			})
+			.catch(() => setStaff([]));
+	}, []);
+
 	return (
 		<form
 			className="w-full max-w-md space-y-5"
 			onSubmit={async (event) => {
 				event.preventDefault();
+				if (!memberId) {
+					setError("Choose your name first.");
+					return;
+				}
 				setPending(true);
 				setError(null);
 				try {
-					onToken(
-						await vision<Token>("/staff/unlock", { json: { adminPassphrase: passphrase }, token: "kiosk" }),
-					);
+					onToken(await vision<Token>("/elevate", { json: { memberId, passphrase }, token: "kiosk" }));
 				} catch (caught) {
 					setError(
 						caught instanceof VisionError && caught.retryAfterSeconds
@@ -219,31 +242,61 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 		>
 			<div className="space-y-1.5">
 				<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff only</h2>
-				<p className="text-muted-foreground text-sm">Enter the device passphrase to open the staff tools.</p>
+				<p className="text-muted-foreground text-sm">Choose your name and enter your own kiosk passphrase.</p>
 			</div>
 			{error ? (
 				<p role="alert" className="text-destructive text-sm">
 					{error}
 				</p>
 			) : null}
-			<div className="space-y-1.5">
-				<Label htmlFor="staff-pass">Device passphrase</Label>
-				<Input
-					id="staff-pass"
-					type="password"
-					value={passphrase}
-					onChange={(e) => {
-						setPassphrase(e.target.value);
-						restartIdle();
-					}}
-					className="h-12"
-					autoComplete="off"
-					autoFocus
-					required
-				/>
-			</div>
+			{staff === null ? (
+				<Spinner />
+			) : staff.length === 0 ? (
+				<p className="text-muted-foreground rounded-md border border-dashed px-3 py-2 text-sm">
+					Nobody has set a kiosk passphrase for this device yet. Sign in to AttendAI, open Settings, then
+					Profile, and set your kiosk passphrase there.
+				</p>
+			) : (
+				<>
+					<div className="space-y-1.5">
+						<Label htmlFor="staff-member">Your name</Label>
+						<NativeSelect
+							id="staff-member"
+							value={memberId}
+							onChange={(e) => {
+								setMemberId(e.target.value);
+								setError(null);
+								restartIdle();
+							}}
+							className="h-12 w-full"
+						>
+							<NativeSelectOption value="">Choose your name</NativeSelectOption>
+							{staff.map((member) => (
+								<NativeSelectOption key={member.memberId} value={member.memberId}>
+									{member.name}
+								</NativeSelectOption>
+							))}
+						</NativeSelect>
+					</div>
+					<div className="space-y-1.5">
+						<Label htmlFor="staff-pass">Your kiosk passphrase</Label>
+						<Input
+							id="staff-pass"
+							type="password"
+							value={passphrase}
+							onChange={(e) => {
+								setPassphrase(e.target.value);
+								restartIdle();
+							}}
+							className="h-12"
+							autoComplete="off"
+							required
+						/>
+					</div>
+				</>
+			)}
 			<div className="flex flex-wrap gap-3">
-				<Button type="submit" size="xl" className="flex-1" disabled={pending || !passphrase}>
+				<Button type="submit" size="xl" className="flex-1" disabled={pending || !passphrase || !memberId}>
 					{pending ? <Spinner /> : null}
 					Open staff tools
 				</Button>

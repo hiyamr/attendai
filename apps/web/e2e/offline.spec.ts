@@ -154,14 +154,17 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 	// 2. One check-in while online.
 	await checkInWithPin(page, maya.code, maya.pin, "Maya O.");
 
-	// Staff tools need the device passphrase every time, even when someone signed in before.
+	// Staff tools need each person's own passphrase every time. The shared device passphrase
+	// doesn't open them.
 	await page.getByRole("button", { name: "Staff" }).click();
 	await expect(page.getByRole("heading", { name: "Staff only" })).toBeVisible();
-	await page.getByLabel("Device passphrase").fill("not the passphrase");
+	await page.getByLabel("Your name").selectOption({ label: "Erin Owner" });
+	await page.getByLabel("Your kiosk passphrase").fill("correct horse battery");
 	await page.getByRole("button", { name: "Open staff tools" }).click();
 	await expect(page.getByText("That passphrase is not correct.")).toBeVisible();
-	await page.getByLabel("Device passphrase").fill("correct horse battery");
+	await page.getByLabel("Your kiosk passphrase").fill(workspace.staffPassphrase);
 	await page.getByRole("button", { name: "Open staff tools" }).click();
+	await expect(page.getByText("Signed in as Erin Owner.")).toBeVisible();
 	await expect(page.getByRole("button", { name: /Face enrolment/ })).toBeVisible();
 	await page.getByRole("button", { name: "Done" }).click();
 	await expect(page.getByRole("button", { name: "Check in with my PIN" })).toBeVisible();
