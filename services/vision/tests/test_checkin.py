@@ -126,7 +126,9 @@ def test_device_wide_lockout_and_staff_unlock(ready: Harness) -> None:
             )
             assert r.status_code == 423, "device lock survives restart"
             elevate = client.post(
-                "/elevate", json={"memberId": "m_tutor", "pin": STAFF_PIN}, headers=auth(token)
+                "/elevate",
+                json={"memberId": "m_tutor", "passphrase": STAFF_PIN},
+                headers=auth(token),
             )
             assert elevate.status_code == 200
             assert pin(client, token)["result"] == "checked_in"

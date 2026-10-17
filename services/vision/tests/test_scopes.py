@@ -6,6 +6,7 @@ import httpx
 import pytest
 import respx
 
+from attendai_vision.security.passwords import hash_secret
 from tests.conftest import (
     ADMIN_PASSPHRASE,
     SERVER,
@@ -27,7 +28,6 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None, str | None]] = [
     ("POST", "/interactions/x/cancel", {}, "kiosk"),
     ("POST", "/checkin/pin", {"studentCode": "C900", "pin": "000000"}, "kiosk"),
     ("POST", "/elevate", {"grant": "a.b.c"}, "kiosk"),
-    ("POST", "/staff/unlock", {"adminPassphrase": "wrong passphrase"}, "kiosk"),
     ("POST", "/checkin/manual", {"studentId": "nobody"}, "staff"),
     ("GET", "/students", None, "staff"),
     ("GET", "/students?purpose=enrolment", None, "biometric_admin"),
@@ -127,40 +127,105 @@ def test_staff_cannot_enrol_or_configure(ready: Harness, tokens: dict[str, str])
             assert r.status_code == 403, path
 
 
-def test_offline_staff_pin_only_yields_staff_scope(ready: Harness) -> None:
+def test_tutor_passphrase_opens_tutor_areas_only(ready: Harness) -> None:
     with ready.client() as client:
         kiosk = kiosk_token(client)
         r = client.post(
-            "/elevate", json={"memberId": "m_tutor", "pin": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"memberId": "m_tutor", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         assert r.status_code == 200, r.text
         data = r.json()["data"]
-        assert data["scopes"] == ["kiosk", "staff"]
+        assert data["scopes"] == ["kiosk", "biometric_admin", "staff"]
         assert data["memberName"] == "Tess Tutor"
         token = data["token"]
         assert client.get("/students", headers=auth(token)).status_code == 200
-        assert (
-            client.post("/enrol/start", json={"studentId": "s1"}, headers=auth(token)).status_code
-            == 403
-        )
+        assert client.get("/students?purpose=enrolment", headers=auth(token)).status_code == 200
         assert client.get("/cameras", headers=auth(token)).status_code == 403
+    assert ready.runtime.audit.actions()[-1] == "elevation"
 
 
-def test_offline_staff_pin_wrong_or_unknown_member(ready: Harness) -> None:
+def test_admin_passphrase_also_opens_device_settings(
+    ready: Harness, pin_hash: str, staff_pin_hash: str
+) -> None:
+    from tests.conftest import install_roster, roster_payload
+
+    install_roster(
+        ready,
+        roster_payload(
+            ready.clock.wall(),
+            pin_hash=pin_hash,
+            staff_pin_hash=staff_pin_hash,
+            admin_pin_hash=hash_secret("admin only words"),
+            version="v2",
+        ),
+    )
+    with ready.client() as client:
+        kiosk = kiosk_token(client)
+        r = client.post(
+            "/elevate",
+            json={"memberId": "m_admin", "passphrase": "admin only words"},
+            headers=auth(kiosk),
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["scopes"] == ["kiosk", "biometric_admin", "device_admin", "staff"]
+        token = r.json()["data"]["token"]
+        assert client.get("/cameras", headers=auth(token)).status_code == 200
+        # Each person's passphrase only works for them.
+        swapped = client.post(
+            "/elevate", json={"memberId": "m_admin", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+        )
+        assert swapped.status_code == 403
+
+
+@respx.mock
+def test_wrong_or_unknown_staff_passphrase(ready: Harness) -> None:
+    respx.route(host="server.test").mock(return_value=httpx.Response(503))
     with ready.client() as client:
         kiosk = kiosk_token(client)
         wrong = client.post(
-            "/elevate", json={"memberId": "m_tutor", "pin": "000000"}, headers=auth(kiosk)
+            "/elevate", json={"memberId": "m_tutor", "passphrase": "nope nope"}, headers=auth(kiosk)
         )
-        no_pin = client.post(
-            "/elevate", json={"memberId": "m_admin", "pin": STAFF_PIN}, headers=auth(kiosk)
+        not_set = client.post(
+            "/elevate", json={"memberId": "m_admin", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         unknown = client.post(
-            "/elevate", json={"memberId": "m_ghost", "pin": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"memberId": "m_ghost", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
-    for r in (wrong, no_pin, unknown):
+        device = client.post(
+            "/elevate",
+            json={"memberId": "m_tutor", "passphrase": ADMIN_PASSPHRASE},
+            headers=auth(kiosk),
+        )
+    for r in (wrong, not_set, unknown, device):
         assert r.status_code == 403
-        assert r.json()["error"]["code"] == "invalid_pin"
+        assert r.json()["error"]["code"] == "invalid_passphrase"
+
+
+def test_staff_passphrase_locks_out_after_repeated_failures(ready: Harness) -> None:
+    with ready.client() as client:
+        kiosk = kiosk_token(client)
+        codes = [
+            client.post(
+                "/elevate",
+                json={"memberId": "m_tutor", "passphrase": "wrong words"},
+                headers=auth(kiosk),
+            ).status_code
+            for _ in range(6)
+        ]
+        assert codes[-1] == 429
+        right = client.post(
+            "/elevate", json={"memberId": "m_tutor", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+        )
+        assert right.status_code == 429, "the right passphrase waits out the lockout too"
+
+
+def test_shared_device_passphrase_no_longer_opens_staff_tools(ready: Harness) -> None:
+    with ready.client() as client:
+        kiosk = kiosk_token(client)
+        r = client.post(
+            "/staff/unlock", json={"adminPassphrase": ADMIN_PASSPHRASE}, headers=auth(kiosk)
+        )
+    assert r.status_code == 404
 
 
 def test_elevated_tokens_expire_after_five_minutes(ready: Harness, tokens: dict[str, str]) -> None:
@@ -211,43 +276,6 @@ def test_enrolment_list_covers_every_roster_student(ready: Harness, tokens: dict
     ids = {s["id"] for s in enrolment.json()["data"]["students"]}
     assert ids == {s.id for s in ready.runtime.roster.all_students()}
     assert ids
-
-
-def test_device_passphrase_opens_every_staff_area_for_five_minutes(ready: Harness) -> None:
-    with ready.client() as client:
-        kiosk = kiosk_token(client)
-        r = client.post(
-            "/staff/unlock", json={"adminPassphrase": ADMIN_PASSPHRASE}, headers=auth(kiosk)
-        )
-        assert r.status_code == 200, r.text
-        data = r.json()["data"]
-        assert data["scopes"] == ["kiosk", "biometric_admin", "device_admin", "staff"]
-        token = data["token"]
-        assert client.get("/students", headers=auth(token)).status_code == 200
-        assert client.get("/students?purpose=enrolment", headers=auth(token)).status_code == 200
-        assert client.get("/events/local", headers=auth(token)).status_code == 200
-        ready.clock.advance(301)
-        assert client.get("/students", headers=auth(token)).status_code == 401
-        assert client.get("/status", headers=auth(kiosk)).status_code == 200
-
-
-def test_staff_unlock_needs_kiosk_token_and_shares_the_lockout(ready: Harness) -> None:
-    with ready.client() as client:
-        body = {"adminPassphrase": ADMIN_PASSPHRASE}
-        assert client.post("/staff/unlock", json=body).status_code == 401
-        kiosk = kiosk_token(client)
-        for _ in range(4):
-            r = client.post(
-                "/staff/unlock", json={"adminPassphrase": "wrong passphrase"}, headers=auth(kiosk)
-            )
-            assert r.status_code == 403
-            assert r.json()["error"]["code"] == "invalid_passphrase"
-        r = client.post(
-            "/staff/unlock", json={"adminPassphrase": "wrong passphrase"}, headers=auth(kiosk)
-        )
-        assert r.status_code == 429
-        assert client.post("/staff/unlock", json=body, headers=auth(kiosk)).status_code == 429
-        assert client.post("/kiosk/unlock", json=body).status_code == 429
 
 
 def test_signed_grant_works_without_kiosk_token_once(ready: Harness) -> None:

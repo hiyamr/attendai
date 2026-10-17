@@ -1,3 +1,4 @@
+import contextlib
 from typing import Any
 
 from fastapi import APIRouter
@@ -98,32 +99,6 @@ def unlock(body: UnlockBody, runtime: RuntimeDep) -> dict[str, Any]:
     return _token_response(issued)
 
 
-@router.post("/staff/unlock")
-def staff_unlock(body: UnlockBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
-    """Open the staff tools with the device passphrase.
-
-    The passphrase is the device admin credential chosen at pairing, so it grants every staff
-    area for a few minutes. It shares the kiosk unlock lockout, so guessing it is rate limited.
-    """
-    info = runtime.device.load()
-    if not info.paired or info.revoked:
-        raise ApiError(409, "not_paired", "This device is not paired.")
-    retry = runtime.lockouts.retry_after(UNLOCK_KEY)
-    if retry is not None:
-        raise _locked(retry)
-    if not verify_secret(runtime.device.admin_hash(), body.adminPassphrase):
-        locked_for = runtime.lockouts.record_failure(UNLOCK_KEY)
-        if locked_for is not None:
-            raise _locked(locked_for)
-        raise ApiError(403, "invalid_passphrase", "That passphrase is not correct.")
-    runtime.lockouts.record_success(UNLOCK_KEY)
-    scopes = frozenset({KIOSK, STAFF, BIOMETRIC_ADMIN, DEVICE_ADMIN})
-    issued = runtime.tokens.issue(scopes, ELEVATED_TTL, actor_name="Device passphrase")
-    runtime.audit.record("staff_unlocked", None, {"method": "device_passphrase"})
-    _clear_pin_lock(runtime, scopes, None)
-    return _token_response(issued)
-
-
 def _clear_pin_lock(runtime: Runtime, scopes: frozenset[str], actor: str | None) -> None:
     if scopes & {STAFF, DEVICE_ADMIN} and runtime.lockouts.clear_device_lock():
         runtime.audit.record("kiosk_pin_lock_cleared", actor)
@@ -165,35 +140,50 @@ def _grant_token(runtime: Runtime, grant_jws: str) -> dict[str, Any]:
     return _token_response(issued, {"memberName": grant.memberName})
 
 
+# What each role can open with their personal kiosk passphrase, matching the server's permissions.
+ROLE_SCOPES: dict[str, frozenset[str]] = {
+    "tutor": frozenset({STAFF, BIOMETRIC_ADMIN}),
+    "admin": frozenset({STAFF, BIOMETRIC_ADMIN, DEVICE_ADMIN}),
+    "owner": frozenset({STAFF, BIOMETRIC_ADMIN, DEVICE_ADMIN}),
+}
+
+
 @router.post("/elevate")
-def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
+async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
     if body.grant is not None:
         return _grant_token(runtime, body.grant)
     info = runtime.device.load()
     if not info.paired or info.revoked or info.organization_id is None:
         raise ApiError(409, "not_paired", "This device is not paired.")
     assert body.memberId is not None
-    assert body.pin is not None
+    assert body.passphrase is not None
     key = f"staff:{runtime.roster.code_lookup(body.memberId)}"
     retry = runtime.lockouts.retry_after(key)
     if retry is not None:
         raise _locked(retry)
     staff = runtime.roster.staff(body.memberId)
+    if staff is None or not staff.pin_verifier:
+        # They may have set or changed their passphrase moments ago: fetch the roster once.
+        with contextlib.suppress(Exception):
+            await runtime.sync.pull_roster(force=True)
+        staff = runtime.roster.staff(body.memberId)
     verifier = staff.pin_verifier if staff is not None else None
-    if staff is None or not verify_secret(verifier, body.pin):
+    if staff is None or not verify_secret(verifier, body.passphrase):
         locked_for = runtime.lockouts.record_failure(key)
         if runtime.lockouts.record_device_failure():
-            runtime.audit.record("kiosk_locked", None, {"reason": "staff_pin_failures"})
+            runtime.audit.record("kiosk_locked", None, {"reason": "staff_passphrase_failures"})
         if locked_for is not None:
             raise _locked(locked_for)
-        raise ApiError(403, "invalid_pin", "That staff PIN is not correct.")
+        raise ApiError(403, "invalid_passphrase", "That passphrase is not correct.")
     runtime.lockouts.record_success(key)
-    # Offline PIN elevation is limited to staff scope by design.
-    scopes = frozenset({KIOSK, STAFF})
+    granted = ROLE_SCOPES.get(staff.role, frozenset({STAFF}))
+    scopes = frozenset({KIOSK, *granted})
     issued = runtime.tokens.issue(
         scopes, ELEVATED_TTL, actor_member_id=staff.member_id, actor_name=staff.name
     )
-    runtime.audit.record("elevation", staff.member_id, {"scopes": [STAFF], "method": "offline_pin"})
+    runtime.audit.record(
+        "elevation", staff.member_id, {"scopes": sorted(granted), "method": "personal_passphrase"}
+    )
     _clear_pin_lock(runtime, scopes, staff.member_id)
     return _token_response(issued, {"memberName": staff.name})
 

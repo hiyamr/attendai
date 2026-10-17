@@ -35,7 +35,7 @@ ORG_ID = "org_1"
 KID = "k1"
 ADMIN_PASSPHRASE = "correct horse battery"
 STUDENT_PIN = "482913"
-STAFF_PIN = "771234"
+STAFF_PIN = "blue kettle river"  # a tutor's personal kiosk passphrase
 T0 = datetime(2026, 11, 26, 9, 0, tzinfo=UTC)
 
 
@@ -347,6 +347,7 @@ def roster_payload(
     *,
     pin_hash: str | None,
     staff_pin_hash: str | None = None,
+    admin_pin_hash: str | None = None,
     consent: dict[str, bool] | None = None,
     version: str = "v1",
     grant_id: str = "g1",
@@ -412,7 +413,12 @@ def roster_payload(
                 "role": "tutor",
                 "pinVerifier": staff_pin_hash,
             },
-            {"memberId": "m_admin", "name": "Ada Admin", "role": "admin", "pinVerifier": None},
+            {
+                "memberId": "m_admin",
+                "name": "Ada Admin",
+                "role": "admin",
+                "pinVerifier": admin_pin_hash,
+            },
         ],
         "revokedGrantIds": revoked or [],
     }
