@@ -20,6 +20,10 @@ const nextConfig: NextConfig = {
 		// When on, Next writes browser console output to .next/dev/logs, and its file watcher treats each
 		// write as a change, reloading open pages in a loop.
 		mcpServer: false,
+		// On by default in Next 16.4: React's server debug info is streamed over the live-reload
+		// socket. Here each stream made Turbopack rebuild and order a full reload, so every page
+		// reloaded itself as soon as it connected, forever.
+		reactDebugChannel: false,
 	},
 };
 
