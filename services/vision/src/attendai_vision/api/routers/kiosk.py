@@ -77,6 +77,7 @@ def status(runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
                 "manual": settings.manualEnabled,
             },
             "liveness": settings.livenessEnabled,
+            "branding": settings.branding.model_dump(),
             "kioskLocked": runtime.lockouts.device_locked(),
         }
     )

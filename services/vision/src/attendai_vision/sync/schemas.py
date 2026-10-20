@@ -1,8 +1,9 @@
 """Payloads received from the central server, validated after signature checks."""
 
+import re
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 
 class _Model(BaseModel):
@@ -15,12 +16,36 @@ class GrantRef(_Model):
     expiresAt: AwareDatetime
 
 
+_UNSAFE_CSS = re.compile(r"url\s*\(|image-set\s*\(|expression\s*\(|javascript:|@import|<|\\", re.I)
+
+
+class RosterBranding(_Model):
+    """Organisation branding for the kiosk. Signed by the server, and checked again here."""
+
+    colour: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    logo: str | None = Field(
+        default=None,
+        max_length=300_000,
+        pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+    )
+    welcome: str | None = Field(default=None, max_length=120)
+    css: str | None = Field(default=None, max_length=20_000)
+
+    @field_validator("css")
+    @classmethod
+    def _css_is_cosmetic(cls, value: str | None) -> str | None:
+        if value is not None and _UNSAFE_CSS.search(value):
+            raise ValueError("kiosk CSS may not load files or contain markup")
+        return value
+
+
 class RosterSettings(_Model):
     faceEnabled: bool = False
     pinEnabled: bool = False
     manualEnabled: bool = False
     livenessEnabled: bool = False
     faceThreshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    branding: RosterBranding = Field(default_factory=RosterBranding)
 
 
 class RosterSessionIn(_Model):
