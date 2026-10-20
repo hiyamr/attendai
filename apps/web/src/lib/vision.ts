@@ -117,6 +117,14 @@ export type Health = {
 	ready: { camera: boolean; models: boolean; keyring: boolean };
 };
 
+/** Organisation branding from the signed roster. The CSS was checked against an allowlist on the server. */
+export type KioskBranding = {
+	colour: string | null;
+	logo: string | null;
+	welcome: string | null;
+	css: string | null;
+};
+
 export type KioskStatus = {
 	deviceId: string | null;
 	deviceName: string | null;
@@ -135,6 +143,7 @@ export type KioskStatus = {
 	biometricStorage: { available: boolean };
 	features: { face: boolean; pin: boolean; manual: boolean };
 	liveness: boolean;
+	branding?: KioskBranding;
 	kioskLocked?: boolean;
 };
 

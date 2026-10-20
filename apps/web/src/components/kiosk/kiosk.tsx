@@ -472,6 +472,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	);
 
 	const s = status.data;
+	const brand = s?.branding;
 	const session = sessions.data?.current ?? null;
 	const next = sessions.data?.next ?? null;
 	const tz = browserTimezone();
@@ -562,10 +563,19 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	}
 
 	return (
-		<div className="bg-background flex h-svh flex-col overflow-hidden">
-			<header className="bg-surface flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-[clamp(1rem,3vw,2rem)] py-3">
+		<div
+			className="kiosk-brand bg-background flex h-svh flex-col overflow-hidden"
+			style={brandStyle(brand?.colour)}
+		>
+			{brand?.css ? <BrandCss css={brand.css} /> : null}
+			<header className="kiosk-header bg-surface flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-[clamp(1rem,3vw,2rem)] py-3">
 				<div className="flex items-center gap-2">
-					<BrandMark className="size-7" />
+					{brand?.logo ? (
+						// biome-ignore lint/performance/noImgElement: data URL from the signed roster, shown offline
+						<img src={brand.logo} alt="" className="kiosk-logo h-9 w-auto max-w-40 object-contain" />
+					) : (
+						<BrandMark className="size-7" />
+					)}
 					<div className="leading-tight">
 						<p className="font-semibold">{s?.organizationName ?? "AttendAI"}</p>
 						<p className="text-muted-foreground text-xs">{s?.deviceName}</p>
@@ -575,19 +585,22 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 				<StatusBar status={s ?? null} />
 			</header>
 
-			<main className="flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-[clamp(1rem,3vh,2rem)] overflow-y-auto px-[clamp(1rem,4vw,3rem)] py-[clamp(1rem,3vh,2rem)]">
+			<main className="kiosk-main flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-[clamp(1rem,3vh,2rem)] overflow-y-auto px-[clamp(1rem,4vw,3rem)] py-[clamp(1rem,3vh,2rem)]">
 				{blocked && screen.kind !== "staff" ? (
-					<BlockedNotice status={s} />
+					<Protected>
+						<BlockedNotice status={s} />
+					</Protected>
 				) : screen.kind === "ready" ? (
 					<ReadyScreen
 						session={session}
 						next={next}
 						timezone={tz}
 						features={s?.features ?? { face: false, pin: true, manual: true }}
+						welcome={brand?.welcome ?? null}
 						onStart={(method) => (method === "face" ? startIdentify() : setScreen({ kind: "code", method }))}
 					/>
 				) : screen.kind === "code" ? (
-					<div className="flex w-full flex-col items-center gap-4">
+					<div className="kiosk-protected flex w-full flex-col items-center gap-4">
 						<h1 className="text-center text-[clamp(1.5rem,4vh,2.25rem)] font-semibold tracking-[-0.02em]">
 							Enter your student code
 						</h1>
@@ -607,7 +620,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						<BackButton onClick={reset} />
 					</div>
 				) : screen.kind === "pin" ? (
-					<div className="flex w-full flex-col items-center gap-4">
+					<div className="kiosk-protected flex w-full flex-col items-center gap-4">
 						<h1 className="text-center text-[clamp(1.5rem,4vh,2.25rem)] font-semibold tracking-[-0.02em]">
 							Enter your PIN
 						</h1>
@@ -624,7 +637,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						<BackButton onClick={reset} />
 					</div>
 				) : screen.kind === "face" ? (
-					<div className="flex w-full flex-col items-center gap-4">
+					<div className="kiosk-protected flex w-full flex-col items-center gap-4">
 						<FaceCapture
 							interactionId={screen.interactionId}
 							streamTicket={screen.streamTicket}
@@ -668,24 +681,28 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						</div>
 					</div>
 				) : screen.kind === "result" ? (
-					<ResultScreen result={screen.result} timezone={tz} onDone={reset} />
+					<Protected>
+						<ResultScreen result={screen.result} timezone={tz} onDone={reset} />
+					</Protected>
 				) : (
-					<StaffPanel
-						onClose={() => {
-							reset();
-							void queryClient.invalidateQueries();
-						}}
-						onLock={async () => {
-							await vision("/lock", { method: "POST", json: {} }).catch(() => undefined);
-							setElevatedToken(null);
-							onLocked();
-						}}
-					/>
+					<Protected>
+						<StaffPanel
+							onClose={() => {
+								reset();
+								void queryClient.invalidateQueries();
+							}}
+							onLock={async () => {
+								await vision("/lock", { method: "POST", json: {} }).catch(() => undefined);
+								setElevatedToken(null);
+								onLocked();
+							}}
+						/>
+					</Protected>
 				)}
 			</main>
 
 			{screen.kind !== "staff" ? (
-				<footer className="flex items-center justify-end gap-3 px-[clamp(1rem,3vw,2rem)] py-2.5">
+				<footer className="kiosk-protected flex items-center justify-end gap-3 px-[clamp(1rem,3vw,2rem)] py-2.5">
 					<button
 						type="button"
 						onClick={() => setScreen({ kind: "staff" })}
@@ -698,6 +715,34 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 			) : null}
 		</div>
 	);
+}
+
+/** Brand colour for the primary buttons. The server only accepts colours dark enough for white text. */
+function brandStyle(colour: string | null | undefined): React.CSSProperties | undefined {
+	if (!colour) return undefined;
+	return {
+		"--primary": colour,
+		"--primary-hover": `color-mix(in oklch, ${colour} 82%, black)`,
+		"--primary-foreground": "#ffffff",
+		"--primary-soft": `color-mix(in oklch, ${colour} 14%, white)`,
+	} as React.CSSProperties;
+}
+
+/**
+ * Organisation CSS, already limited to cosmetic properties by the server and checked again by the
+ * local service. @scope keeps it inside the kiosk and away from anything marked kiosk-protected.
+ */
+function BrandCss({ css }: { css: string }) {
+	return (
+		<style>{`@scope (.kiosk-brand) to (.kiosk-protected) {
+${css}
+}`}</style>
+	);
+}
+
+/** Wraps controls that organisation CSS must never restyle. */
+function Protected({ children }: { children: React.ReactNode }) {
+	return <div className="kiosk-protected flex w-full flex-col items-center">{children}</div>;
 }
 
 function Clock({ timezone }: { timezone: string }) {
@@ -739,7 +784,7 @@ function StatusBar({ status }: { status: KioskStatus | null }) {
 			: []),
 	];
 	return (
-		<ul className="ml-auto flex items-center gap-3" aria-label="Device status">
+		<ul className="kiosk-protected ml-auto flex items-center gap-3" aria-label="Device status">
 			{items.map(({ key, ok, icon: Icon, label }) => (
 				<li
 					key={key}
@@ -759,12 +804,14 @@ function ReadyScreen({
 	next,
 	timezone,
 	features,
+	welcome,
 	onStart,
 }: {
 	session: KioskSession | null;
 	next: KioskSession | null;
 	timezone: string;
 	features: KioskStatus["features"];
+	welcome: string | null;
 	onStart: (method: "face" | "pin") => void;
 }) {
 	if (!session) {
@@ -783,12 +830,17 @@ function ReadyScreen({
 	}
 	return (
 		<div className="flex w-full max-w-3xl flex-col items-center gap-[clamp(1.25rem,4vh,2.5rem)]">
-			<h1 className="text-center text-[clamp(1.9rem,6vh,3.25rem)] leading-tight font-semibold tracking-[-0.03em]">
+			{welcome ? (
+				<p className="kiosk-welcome text-muted-foreground -mb-2 text-center text-[clamp(1rem,2.6vh,1.3rem)]">
+					{welcome}
+				</p>
+			) : null}
+			<h1 className="kiosk-title text-center text-[clamp(1.9rem,6vh,3.25rem)] leading-tight font-semibold tracking-[-0.03em]">
 				Check in for {session.groupName ?? session.title}
 			</h1>
 			<div
 				className={cn(
-					"grid w-full max-w-2xl gap-[clamp(0.75rem,2vh,1rem)]",
+					"kiosk-protected grid w-full max-w-2xl gap-[clamp(0.75rem,2vh,1rem)]",
 					features.face ? "sm:grid-cols-2" : "max-w-md",
 				)}
 			>

@@ -200,6 +200,10 @@ function OrganisationSwitcher({ memberships }: { memberships: Membership[] }) {
 					/>
 				}
 			>
+				{org.logoDataUrl ? (
+					// biome-ignore lint/performance/noImgElement: small data URL logo
+					<img src={org.logoDataUrl} alt="" className="size-8 shrink-0 rounded object-contain" />
+				) : null}
 				<span className="min-w-0 flex-1">
 					<span className="block truncate text-sm font-medium">{org.organizationName}</span>
 					<span className="text-muted-foreground block text-xs">{ROLE_LABELS[org.role]}</span>

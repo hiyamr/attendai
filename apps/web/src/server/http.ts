@@ -12,6 +12,7 @@ const STATUS: Record<ErrorCode, number> = {
 	rate_limited: 429,
 	no_active_organisation: 409,
 	device_revoked: 401,
+	organisation_suspended: 403,
 	invalid_code: 400,
 	internal_error: 500,
 };

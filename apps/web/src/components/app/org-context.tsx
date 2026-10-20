@@ -6,6 +6,8 @@ import { createContext, use } from "react";
 export type OrgContextValue = {
 	organizationId: string;
 	organizationName: string;
+	/** The organisation's logo as a data URL, if an owner or administrator set one. */
+	logoDataUrl?: string | null;
 	timezone: string;
 	role: Role;
 	memberId: string;

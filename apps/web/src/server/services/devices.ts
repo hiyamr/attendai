@@ -12,6 +12,7 @@ import {
 	member,
 	memberKioskPin,
 	organization,
+	organizationSettings,
 	sessionAttendee,
 	student,
 	studentEnrolment,
@@ -199,6 +200,14 @@ export async function authenticateDevice(request: Request): Promise<Authenticate
 		.where(eq(device.credentialHash, sha256(match[1])));
 	if (!row) throw new AppError("unauthorized", "Device credential not recognised.");
 	if (row.status === "revoked") throw new AppError("device_revoked", "This device has been revoked.");
+	const [org] = await db
+		.select({ suspendedAt: organizationSettings.suspendedAt })
+		.from(organizationSettings)
+		.where(eq(organizationSettings.organizationId, row.organizationId));
+	if (org?.suspendedAt) {
+		// Check-ins already taken stay queued on the device and sync once the organisation is restored.
+		throw new AppError("organisation_suspended", "This organisation is suspended.");
+	}
 	return row;
 }
 
@@ -360,6 +369,12 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 			manualEnabled: settings.checkInManual,
 			livenessEnabled: settings.livenessEnabled,
 			faceThreshold: settings.faceThreshold,
+			branding: {
+				colour: settings.brandColour,
+				logo: settings.logoDataUrl,
+				welcome: settings.kioskWelcome,
+				css: settings.kioskCss,
+			},
 		},
 		sessions: sessions.map((s) => ({
 			id: s.id,

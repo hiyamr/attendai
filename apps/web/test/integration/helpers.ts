@@ -48,6 +48,7 @@ export async function createOrganisation(label: string): Promise<TestOrg> {
 			organizationId,
 			memberId,
 			role,
+			suspended: false,
 		};
 	}
 	return { organizationId, ...contexts };

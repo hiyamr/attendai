@@ -1,4 +1,4 @@
-import { member } from "@attendai/db/schema";
+import { member, organizationSettings } from "@attendai/db/schema";
 import {
 	can,
 	hasOrganisationWideAccess,
@@ -22,6 +22,8 @@ export type MemberContext = {
 	organizationId: string;
 	memberId: string;
 	role: Role;
+	/** Set when a platform administrator has suspended the organisation. */
+	suspended: boolean;
 };
 
 export const getSession = cache(async () => auth.api.getSession({ headers: await headers() }));
@@ -32,8 +34,9 @@ async function resolveMember(): Promise<MemberContext | null> {
 	const organizationId = session.session.activeOrganizationId;
 	if (!organizationId) return null;
 	const [row] = await db
-		.select({ id: member.id, role: member.role })
+		.select({ id: member.id, role: member.role, suspendedAt: organizationSettings.suspendedAt })
 		.from(member)
+		.leftJoin(organizationSettings, eq(organizationSettings.organizationId, member.organizationId))
 		.where(and(eq(member.organizationId, organizationId), eq(member.userId, session.user.id)))
 		.limit(1);
 	if (!row || !isRole(row.role)) return null;
@@ -45,6 +48,7 @@ async function resolveMember(): Promise<MemberContext | null> {
 		organizationId,
 		memberId: row.id,
 		role: row.role,
+		suspended: Boolean(row.suspendedAt),
 	};
 }
 
@@ -63,6 +67,9 @@ export async function requireMember(permission?: Permission): Promise<MemberCont
 	if (!session) throw new AppError("unauthorized", "Sign in to continue.");
 	const context = await getMemberContext();
 	if (!context) throw new AppError("no_active_organisation", "Choose or create an organisation first.");
+	if (context.suspended) {
+		throw new AppError("organisation_suspended", "This organisation is suspended. Contact AttendAI support.");
+	}
 	if (permission && !can(context.role, permission)) throw forbidden();
 	return context;
 }

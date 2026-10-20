@@ -10,6 +10,7 @@
 		"env:generate": "varlock codegen",
 		"auth:generate": "varlock run -- pnpm dlx auth@latest generate --config src/services.ts --output ../../packages/db/src/schema/auth.ts --yes",
 		"db:seed": "varlock run -- tsx scripts/seed.ts",
+		"admin": "varlock run -- tsx scripts/admin.ts",
 		"test": "vitest run",
 		"test:e2e": "playwright test"
 	},
@@ -35,6 +36,7 @@
 		"next": "^16.4.6",
 		"next-themes": "catalog:",
 		"nodemailer": "^10.6.1",
+		"postcss": "8.5.33",
 		"react": "catalog:",
 		"react-dom": "catalog:",
 		"react-hook-form": "^7.92.0",

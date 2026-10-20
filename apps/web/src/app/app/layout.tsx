@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { OrgProvider } from "@/components/app/org-context";
 import { AppShell } from "@/components/app/shell";
 import { SnapshotSaver } from "@/components/app/snapshot-saver";
+import { SuspendedNotice } from "@/components/app/suspended-notice";
 import { ThemeSync } from "@/components/app/theme-sync";
 import { getMemberContext, getSession } from "@/server/context";
 import { reviewQueue } from "@/server/services/attendance";
@@ -18,6 +19,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 	if (!session) redirect("/sign-in");
 	const ctx = await getMemberContext();
 	if (!ctx) redirect("/onboarding");
+	if (ctx.suspended) return <SuspendedNotice />;
 
 	const [organisation, settings, memberships, review, preferences] = await Promise.all([
 		getOrganisation(ctx.organizationId),
@@ -32,6 +34,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 			value={{
 				organizationId: ctx.organizationId,
 				organizationName: organisation.name,
+				logoDataUrl: settings.logoDataUrl,
 				timezone: settings.timezone,
 				role: ctx.role,
 				memberId: ctx.memberId,

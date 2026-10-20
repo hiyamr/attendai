@@ -24,6 +24,7 @@
 		"auth:generate": "cd apps/web && pnpm run auth:generate",
 		"check": "biome check --write .",
 		"db:seed": "turbo run db:seed -F web",
+		"admin": "pnpm --filter web admin",
 		"test": "turbo run test",
 		"bootstrap": "node scripts/bootstrap.mjs",
 		"dev:vision": "pnpm --filter @attendai/vision start",

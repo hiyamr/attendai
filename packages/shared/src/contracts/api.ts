@@ -21,6 +21,7 @@ export const ERROR_CODES = [
 	"rate_limited",
 	"no_active_organisation",
 	"device_revoked",
+	"organisation_suspended",
 	"invalid_code",
 	"internal_error",
 ] as const;

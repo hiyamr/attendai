@@ -327,6 +327,9 @@ importers:
       nodemailer:
         specifier: ^10.6.1
         version: 10.6.1
+      postcss:
+        specifier: 8.5.33
+        version: 8.5.33
       react:
         specifier: 'catalog:'
         version: 19.3.1

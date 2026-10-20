@@ -103,6 +103,14 @@ export type RosterStaff = {
 	pinVerifier: string | null;
 };
 
+/** How the kiosk looks. The CSS has already been checked against the allowlist on the server. */
+export type RosterBranding = {
+	colour: string | null;
+	logo: string | null;
+	welcome: string | null;
+	css: string | null;
+};
+
 export type RosterPayload = {
 	typ: "attendai.roster";
 	deviceId: string;
@@ -119,6 +127,7 @@ export type RosterPayload = {
 		manualEnabled: boolean;
 		livenessEnabled: boolean;
 		faceThreshold: number | null;
+		branding: RosterBranding;
 	};
 	sessions: RosterSession[];
 	students: RosterStudent[];
