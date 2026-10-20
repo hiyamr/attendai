@@ -63,6 +63,15 @@ export const organizationSettings = pgTable("organization_settings", {
 		.$type<OnboardingState>()
 		.notNull()
 		.default({ completed: [], skipped: [], dismissedAt: null }),
+	// Branding. The logo is a small PNG, JPEG or WebP stored as a data URL so kiosks can show it offline.
+	brandColour: text("brand_colour"),
+	logoDataUrl: text("logo_data_url"),
+	kioskWelcome: text("kiosk_welcome"),
+	// Checked and cleaned on save; only applied inside the kiosk page.
+	kioskCss: text("kiosk_css"),
+	// Set by a platform administrator. Members can't use the app and devices stop syncing while set.
+	suspendedAt: tstz("suspended_at"),
+	suspendedReason: text("suspended_reason"),
 	updatedAt: updatedAt(),
 });
 
@@ -637,3 +646,29 @@ export const devMailbox = pgTable("dev_mailbox", {
 	html: text("html").notNull(),
 	createdAt: createdAt(),
 });
+
+/** People who run the AttendAI service itself. Granted only from the server command line. */
+export const platformAdmin = pgTable("platform_admin", {
+	userId: text("user_id")
+		.primaryKey()
+		.references(() => user.id, { onDelete: "cascade" }),
+	grantedAt: createdAt(),
+	grantedBy: text("granted_by").notNull(),
+});
+
+/** Everything a platform administrator does, across organisations. */
+export const platformAuditLog = pgTable(
+	"platform_audit_log",
+	{
+		id: id(),
+		actorUserId: text("actor_user_id"),
+		actorName: text("actor_name"),
+		action: text("action").notNull(),
+		organizationId: text("organization_id"),
+		targetType: text("target_type").notNull(),
+		targetId: text("target_id"),
+		metadata: jsonb("metadata").$type<Record<string, unknown>>().notNull().default({}),
+		createdAt: createdAt(),
+	},
+	(t) => [index("platform_audit_created_idx").on(t.createdAt)],
+);
