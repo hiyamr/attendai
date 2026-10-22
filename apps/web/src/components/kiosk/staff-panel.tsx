@@ -456,8 +456,8 @@ function Enrolment() {
 	return (
 		<div className="space-y-3">
 			<p className="text-muted-foreground rounded-md border border-dashed px-3 py-2 text-sm">
-				Only enrol adults who have agreed to face verification. Consent is recorded in the student's profile.
-				Face data stays on this device, encrypted, and is deleted if consent is withdrawn.
+				Only students who have agreed themselves, on their consent link or a signed form, can be enrolled.
+				Face data stays on this device, encrypted, and is deleted if they withdraw.
 			</p>
 			<Input
 				placeholder="Search students"

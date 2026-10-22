@@ -109,7 +109,7 @@ describe("attendance rules on ingest", () => {
 
 	it("rejects face check-ins after consent is withdrawn while PIN still works", async () => {
 		const target = studentId(7);
-		await recordConsent(a.org.admin, target, { action: "granted", confirmAdult: true });
+		await recordConsent(a.org.admin, target, { action: "granted", confirmAdult: true, evidence: "Form 001" });
 		await recordConsent(a.org.admin, target, { action: "withdrawn" });
 		await new Promise((resolve) => setTimeout(resolve, 5));
 

@@ -53,14 +53,11 @@ export const studentInputSchema = z.object({
 	email: z.email("Enter a valid email address.").max(160).optional().or(z.literal("")),
 	notes: z.string().trim().max(2000).optional(),
 	groupIds: z.array(z.string()).max(50).optional(),
-	/** Records face check-in consent at creation. Only used when adding a student. */
-	biometricConsent: z.boolean().optional(),
 });
 export type StudentInput = z.infer<typeof studentInputSchema>;
 
 /** Partial updates must not fall back to creation defaults, or omitted fields would be reset. */
 export const studentUpdateSchema = studentInputSchema
-	.omit({ biometricConsent: true })
 	.extend({ familyName: z.string().trim().max(80) })
 	.partial();
 
@@ -242,6 +239,8 @@ export async function getStudent(ctx: MemberContext, studentId: string) {
 				id: consentRecord.id,
 				action: consentRecord.action,
 				evidence: consentRecord.evidence,
+				method: consentRecord.method,
+				noticeVersion: consentRecord.noticeVersion,
 				createdAt: consentRecord.createdAt,
 				recordedBy: user.name,
 			})
@@ -382,14 +381,6 @@ export async function createStudent(ctx: MemberContext, input: StudentInput) {
 	if (!created) throw new Error("Student was not created");
 	if (input.groupIds?.length) await syncGroups(ctx, created.id, input.groupIds);
 	await audit(db, ctx, { action: "student.created", entityType: "student", entityId: created.id });
-	if (input.biometricConsent) {
-		await recordConsent(ctx, created.id, {
-			action: "granted",
-			evidence: "Recorded when the student was added",
-			confirmAdult: true,
-		});
-		return { ...created, biometricConsent: true };
-	}
 	return created;
 }
 
@@ -539,6 +530,10 @@ export async function recordConsent(
 	if (input.action === "granted" && !input.confirmAdult) {
 		throw badRequest("Confirm that the participant is a consenting adult volunteer.");
 	}
+	// Staff can only grant consent from a signed paper form. Otherwise the student agrees on their own link.
+	if (input.action === "granted" && (input.evidence ?? "").trim().length < 3) {
+		throw badRequest("Add the reference of their signed consent form.");
+	}
 	if (row.biometricConsent === (input.action === "granted")) return;
 	const now = new Date();
 	await db.transaction(async (tx) => {
@@ -546,6 +541,7 @@ export async function recordConsent(
 			organizationId: ctx.organizationId,
 			studentId,
 			action: input.action,
+			method: input.action === "granted" ? "paper_form" : "staff",
 			evidence: input.evidence || null,
 			recordedBy: ctx.userId,
 			createdAt: now,

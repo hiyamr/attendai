@@ -17,7 +17,7 @@ export type AuthEmail = {
 	subject: string;
 	text: string;
 	html: string;
-	category: "password_reset" | "invitation" | "email_verification";
+	category: "password_reset" | "invitation" | "email_verification" | "consent_request";
 };
 
 export type AuthDependencies = {

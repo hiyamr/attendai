@@ -36,8 +36,9 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 		body: (
 			<>
 				<p>
-					Adults who agree to it. The feature is off until an administrator switches it on, and a student can
-					only be enrolled after their consent is recorded.
+					Adults who agree to it. The feature is off until an administrator switches it on. Staff send the
+					student a link or show them a QR code, and the student reads a short notice and agrees themselves.
+					Staff can't tick it for them. A signed paper form also works, and staff record its reference.
 				</p>
 				<p>
 					Everyone else checks in with their PIN or is marked by a tutor, and so does anyone who would rather
@@ -64,8 +65,10 @@ const SECTIONS: { id: string; title: string; body: React.ReactNode }[] = [
 		title: "Withdrawing consent",
 		body: (
 			<p>
-				A student can withdraw consent at any time. Once that is recorded in AttendAI, each attendance device
-				deletes their face data the next time it syncs, and face check-in stops working for them.
+				A student can withdraw at any time, on the same link they used to agree or by asking staff. Devices
+				that are online delete their face data within a few minutes. A device that has been offline stops
+				using face data after 24 hours without a connection, deletes it as soon as it reconnects, and deletes
+				all face data if it goes a week without connecting.
 			</p>
 		),
 	},

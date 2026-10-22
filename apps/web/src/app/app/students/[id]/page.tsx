@@ -29,10 +29,17 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 	}
 }
 
-export default async function StudentPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function StudentPage({
+	params,
+	searchParams,
+}: {
+	params: Promise<{ id: string }>;
+	searchParams: Promise<{ "ask-consent"?: string }>;
+}) {
 	const ctx = await getMemberContext();
 	if (!ctx) return null;
 	const { id } = await params;
+	const askConsent = (await searchParams)["ask-consent"] === "1";
 	const [student, settings] = await Promise.all([
 		loadOr404(getStudent(ctx, id)),
 		getSettings(ctx.organizationId),
@@ -215,7 +222,15 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
 
 					<Section
 						title="Face verification"
-						actions={<ConsentControls student={ref} consent={student.biometricConsent} archived={archived} />}
+						actions={
+							<ConsentControls
+								student={ref}
+								consent={student.biometricConsent}
+								archived={archived}
+								hasEmail={Boolean(student.email)}
+								askOnOpen={askConsent && settings.biometricEnabled}
+							/>
+						}
 					>
 						<div className="space-y-3 px-4 py-3 text-sm">
 							<div className="flex flex-wrap items-center gap-2">
@@ -274,12 +289,26 @@ export default async function StudentPage({ params }: { params: Promise<{ id: st
 										<li key={c.id}>
 											<p>
 												<span className="font-medium">
-													{c.action === "granted" ? "Consent recorded" : "Consent withdrawn"}
+													{c.method === "student_link"
+														? c.action === "granted"
+															? "Agreed by the student"
+															: "Withdrawn by the student"
+														: c.method === "paper_form"
+															? "Recorded from a signed form"
+															: c.action === "granted"
+																? "Consent recorded"
+																: "Consent withdrawn"}
 												</span>
 												<span className="text-muted-foreground">
-													{" "}
-													by {c.recordedBy ?? "a former member"}, {formatDateTime(c.createdAt, tz)}
+													{c.method === "student_link"
+														? `, on their consent link, ${formatDateTime(c.createdAt, tz)}`
+														: ` by ${c.recordedBy ?? "a former member"}, ${formatDateTime(c.createdAt, tz)}`}
 												</span>
+												{c.noticeVersion ? (
+													<span className="text-muted-foreground block text-xs">
+														Notice version {c.noticeVersion}
+													</span>
+												) : null}
 											</p>
 											{c.evidence ? <p className="text-muted-foreground text-xs">{c.evidence}</p> : null}
 										</li>

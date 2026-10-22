@@ -1,0 +1,54 @@
+import { CONSENT_NOTICE_VERSION, consentNotice } from "@attendai/shared/consent";
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+
+import { BrandMark } from "@/components/brand";
+import { viewConsentLink } from "@/server/services/consent";
+
+import { ConsentChoice } from "./consent-choice";
+
+export const metadata: Metadata = {
+	title: "Face check-in consent",
+	robots: { index: false, follow: false },
+	referrer: "no-referrer",
+};
+
+export default async function ConsentPage({ params }: { params: Promise<{ token: string }> }) {
+	const { token } = await params;
+	const view = await viewConsentLink(token);
+	if (!view) notFound();
+	const sections = consentNotice(view.organisationName);
+
+	return (
+		<div className="bg-background min-h-svh px-5 py-10">
+			<main className="mx-auto max-w-xl space-y-6">
+				<div className="flex items-center gap-2 text-sm font-semibold">
+					<BrandMark className="size-6" />
+					{view.organisationName}
+				</div>
+				<div className="space-y-2">
+					<h1 className="text-2xl font-semibold tracking-[-0.02em]">
+						Hi {view.firstName}, would you like to check in by face?
+					</h1>
+					<p className="text-muted-foreground">Please read this first. It takes about a minute.</p>
+				</div>
+				<div className="bg-surface divide-y rounded-lg border">
+					{sections.map((section) => (
+						<section key={section.title} className="space-y-1 px-4 py-3">
+							<h2 className="font-semibold">{section.title}</h2>
+							<p className="text-sm leading-relaxed">{section.body}</p>
+						</section>
+					))}
+				</div>
+				<ConsentChoice
+					token={token}
+					initialConsent={view.consent}
+					canGrant={view.canGrant}
+					expired={view.expired}
+					organisationName={view.organisationName}
+				/>
+				<p className="text-muted-foreground text-xs">Notice version {CONSENT_NOTICE_VERSION}.</p>
+			</main>
+		</div>
+	);
+}

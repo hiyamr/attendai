@@ -17,6 +17,7 @@ import { Archive, ArchiveRestore, KeyRound, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
 import { toast } from "sonner";
+import { encode } from "uqr";
 import { ButtonLink } from "@/components/app/button-link";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -142,13 +143,19 @@ export function ConsentControls({
 	student,
 	consent,
 	archived,
+	hasEmail = false,
+	askOnOpen = false,
 }: {
 	student: StudentRef;
 	consent: boolean;
 	archived: boolean;
+	hasEmail?: boolean;
+	/** Opens the "Ask for consent" dialog straight away, used right after adding a student. */
+	askOnOpen?: boolean;
 }) {
 	const router = useRouter();
 	const canManage = useCan("consent.manage");
+	const [askOpen, setAskOpen] = useState(askOnOpen && !consent && !archived);
 	const [recordOpen, setRecordOpen] = useState(false);
 	const [withdrawOpen, setWithdrawOpen] = useState(false);
 	const [withdrawNote, setWithdrawNote] = useState("");
@@ -157,12 +164,16 @@ export function ConsentControls({
 	if (!consent) {
 		if (archived) return null;
 		return (
-			<>
-				<Button size="sm" variant="outline" onClick={() => setRecordOpen(true)}>
-					Record consent
+			<div className="flex flex-wrap gap-2">
+				<Button size="sm" onClick={() => setAskOpen(true)}>
+					Ask for consent
 				</Button>
+				<Button size="sm" variant="ghost" onClick={() => setRecordOpen(true)}>
+					Record a paper form
+				</Button>
+				<AskConsentDialog open={askOpen} onOpenChange={setAskOpen} student={student} hasEmail={hasEmail} />
 				<RecordConsentDialog open={recordOpen} onOpenChange={setRecordOpen} student={student} />
-			</>
+			</div>
 		);
 	}
 	return (
@@ -176,8 +187,8 @@ export function ConsentControls({
 					if (!next) setWithdrawNote("");
 					setWithdrawOpen(next);
 				}}
-				title={`Withdraw face verification for ${student.name}?`}
-				description="Their face data is deleted from each attendance device the next time that device syncs. Any face check-in captured after now is rejected. PIN and tutor check-in keep working."
+				title={`Withdraw face check-in for ${student.name}?`}
+				description="Devices that are online delete their face data within a few minutes. An offline device stops using it after 24 hours and deletes it when it reconnects. PIN and tutor check-in keep working."
 				confirmLabel="Withdraw consent"
 				destructive
 				onConfirm={async () => {
@@ -185,7 +196,7 @@ export function ConsentControls({
 						method: "POST",
 						json: { action: "withdrawn", evidence: withdrawNote.trim() || undefined },
 					});
-					toast.success("Consent withdrawn. Devices remove the face data when they next sync.");
+					toast.success("Consent withdrawn. Online devices delete the face data within a few minutes.");
 					router.refresh();
 				}}
 			>
@@ -201,6 +212,135 @@ export function ConsentControls({
 				</div>
 			</ConfirmDialog>
 		</>
+	);
+}
+
+/** A QR code drawn as SVG squares, so no markup is injected. */
+function QrCode({ value, label }: { value: string; label: string }) {
+	const { data, size } = encode(value, { border: 2 });
+	return (
+		<svg
+			viewBox={`0 0 ${size} ${size}`}
+			className="size-48 rounded bg-white p-1"
+			role="img"
+			aria-label={label}
+			shapeRendering="crispEdges"
+		>
+			<title>{label}</title>
+			{data.flatMap((row, y) =>
+				row.map((on, x) =>
+					on ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill="#000" /> : null,
+				),
+			)}
+		</svg>
+	);
+}
+
+function AskConsentDialog({
+	open,
+	onOpenChange,
+	student,
+	hasEmail,
+}: {
+	open: boolean;
+	onOpenChange: (open: boolean) => void;
+	student: StudentRef;
+	hasEmail: boolean;
+}) {
+	const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
+	const [pending, setPending] = useState<"link" | "email" | null>(null);
+	const [failure, setFailure] = useState<string | null>(null);
+
+	async function create(email: boolean) {
+		setPending(email ? "email" : "link");
+		setFailure(null);
+		try {
+			const result = await api<{ url: string; expiresAt: string; emailed: boolean }>(
+				`/students/${student.id}/consent-link`,
+				{ method: "POST", json: { email } },
+			);
+			setLink(result);
+			if (result.emailed) toast.success(`Consent link emailed to ${student.name}.`);
+		} catch (caught) {
+			setFailure(errorMessage(caught));
+		} finally {
+			setPending(null);
+		}
+	}
+
+	function close(next: boolean) {
+		if (!next) {
+			setLink(null);
+			setFailure(null);
+		}
+		onOpenChange(next);
+	}
+
+	return (
+		<Dialog open={open} onOpenChange={close}>
+			<DialogContent className="sm:max-w-md">
+				<DialogHeader>
+					<DialogTitle>Ask {student.name} about face check-in</DialogTitle>
+					<DialogDescription>
+						They read what it involves and choose for themselves, on their own phone or on this computer. You
+						can&apos;t agree on their behalf. The same link lets them withdraw later.
+					</DialogDescription>
+				</DialogHeader>
+				{failure ? <FormAlert>{failure}</FormAlert> : null}
+				{link ? (
+					<div className="grid justify-items-center gap-3">
+						<QrCode value={link.url} label={`Consent link for ${student.name}`} />
+						<p className="text-muted-foreground text-center text-sm">
+							Ask them to scan this with their phone camera. The link works until{" "}
+							{new Date(link.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.
+						</p>
+						<div className="flex w-full gap-2">
+							<Input readOnly value={link.url} aria-label="Consent link" className="font-mono text-xs" />
+							<Button
+								type="button"
+								variant="outline"
+								onClick={async () => {
+									await navigator.clipboard.writeText(link.url).catch(() => undefined);
+									toast.success("Link copied");
+								}}
+							>
+								Copy
+							</Button>
+						</div>
+					</div>
+				) : (
+					<p className="text-sm">
+						Creating a link replaces any earlier one that hasn&apos;t been used. Consent given this way shows
+						in their history as given by the student.
+					</p>
+				)}
+				<DialogFooter>
+					{link ? (
+						<Button type="button" onClick={() => close(false)}>
+							Done
+						</Button>
+					) : (
+						<>
+							{hasEmail ? (
+								<Button
+									type="button"
+									variant="outline"
+									disabled={pending !== null}
+									onClick={() => create(true)}
+								>
+									{pending === "email" ? <Spinner /> : null}
+									Email it to them
+								</Button>
+							) : null}
+							<Button type="button" disabled={pending !== null} onClick={() => create(false)}>
+								{pending === "link" ? <Spinner /> : null}
+								Show a QR code
+							</Button>
+						</>
+					)}
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -238,7 +378,11 @@ function RecordConsentDialog({
 					onSubmit={async (event) => {
 						event.preventDefault();
 						if (!confirmed) {
-							setFailure("Tick the box to confirm this person is an adult volunteer who has agreed.");
+							setFailure("Tick the box to confirm you have their signed form.");
+							return;
+						}
+						if (evidence.trim().length < 3) {
+							setFailure("Add a reference so the form can be found later.");
 							return;
 						}
 						setPending(true);
@@ -246,9 +390,9 @@ function RecordConsentDialog({
 						try {
 							await api(`/students/${student.id}/consent`, {
 								method: "POST",
-								json: { action: "granted", confirmAdult: true, evidence: evidence.trim() || undefined },
+								json: { action: "granted", confirmAdult: true, evidence: evidence.trim() },
 							});
-							toast.success("Consent recorded. Enrol their face at a kiosk with a staff member present.");
+							toast.success("Consent recorded from their signed form.");
 							close(false);
 							router.refresh();
 						} catch (caught) {
@@ -259,10 +403,10 @@ function RecordConsentDialog({
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>Record face verification consent</DialogTitle>
+						<DialogTitle>Record a signed consent form</DialogTitle>
 						<DialogDescription>
-							Face verification is an experimental feature for adult volunteers only. Their face data stays on
-							the attendance device and never reaches this workspace. They can withdraw at any time.
+							Only use this if {student.name} has signed a paper form agreeing to face check-in. Otherwise,
+							use &quot;Ask for consent&quot; so they can choose for themselves.
 						</DialogDescription>
 					</DialogHeader>
 					{failure ? <FormAlert>{failure}</FormAlert> : null}
@@ -274,17 +418,17 @@ function RecordConsentDialog({
 							className="mt-0.5"
 						/>
 						<Label htmlFor={ids.check} className="text-sm leading-snug font-normal">
-							This person is an adult volunteer who has agreed to face verification
+							I have their signed form, and they are 18 or over
 						</Label>
 					</div>
 					<div className="space-y-1.5">
-						<Label htmlFor={ids.evidence}>Evidence note (optional)</Label>
+						<Label htmlFor={ids.evidence}>Form reference</Label>
 						<Input
 							id={ids.evidence}
 							value={evidence}
 							maxLength={200}
 							onChange={(e) => setEvidence(e.target.value)}
-							placeholder="For example, signed form in the office file"
+							placeholder="For example, form 2026-031 in the office file"
 						/>
 					</div>
 					<DialogFooter>

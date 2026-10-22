@@ -29,7 +29,7 @@ const baseSchema = z.object({
 	email: z.union([z.literal(""), z.email("Enter a valid email address, or leave it blank.")]),
 	notes: z.string().max(2000, "Keep notes under 2,000 characters."),
 	groupIds: z.array(z.string()),
-	biometricConsent: z.boolean(),
+	askConsent: z.boolean(),
 });
 type Values = z.infer<typeof baseSchema>;
 
@@ -72,7 +72,7 @@ export function StudentForm({
 			email: student?.email ?? "",
 			notes: student?.notes ?? "",
 			groupIds: (student?.groupIds ?? []).filter((id) => available.has(id)),
-			biometricConsent: true,
+			askConsent: true,
 		},
 	});
 	const errors = form.formState.errors;
@@ -100,10 +100,11 @@ export function StudentForm({
 					} else {
 						const created = await api<{ id: string; code: string }>("/students", {
 							method: "POST",
-							json: { ...payload, biometricConsent: faceAvailable && values.biometricConsent },
+							json: payload,
 						});
 						toast.success(`Student added with code ${created.code}.`);
-						router.push(`/app/students/${created.id}` as never);
+						const ask = faceAvailable && values.askConsent ? "?ask-consent=1" : "";
+						router.push(`/app/students/${created.id}${ask}` as never);
 					}
 					router.refresh();
 				} catch (caught) {
@@ -198,12 +199,12 @@ export function StudentForm({
 			{!student && faceAvailable ? (
 				<Controller
 					control={form.control}
-					name="biometricConsent"
+					name="askConsent"
 					render={({ field }) => (
 						<div className="rounded-lg border px-4">
 							<ToggleRow
-								title="Agreed to face check-in"
-								description="Leave this on only for adults who have said yes. Turn it off if they haven't agreed or you haven't asked yet. You can change it later from their profile."
+								title="Ask them about face check-in"
+								description="Next, show them a QR code or email them a link so they can read what it involves and choose for themselves. Turn this off to skip it for now."
 								checked={field.value}
 								onCheckedChange={field.onChange}
 							/>
