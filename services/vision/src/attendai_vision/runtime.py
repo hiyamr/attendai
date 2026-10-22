@@ -28,6 +28,7 @@ from attendai_vision.security.tokens import TokenStore
 from attendai_vision.services import device as dev
 from attendai_vision.services.audit import AuditLog
 from attendai_vision.services.checkin import CheckinService
+from attendai_vision.services.consent_freshness import ConsentFreshness
 from attendai_vision.services.device import DeviceStore
 from attendai_vision.services.events import EventQueue
 from attendai_vision.services.interactions import InteractionManager
@@ -142,6 +143,7 @@ class Runtime:
             lockouts=self.lockouts,
         )
         models = self.models
+        self.consent = ConsentFreshness(self.device, self.roster, self.clock_trust)
         self.interactions = InteractionManager(
             clock=self.clock,
             camera=self.camera,
@@ -153,6 +155,7 @@ class Runtime:
             lockouts=self.lockouts,
             audit=self.audit,
             face_threshold=self.settings.face_threshold,
+            consent=self.consent,
         )
         self.sync = SyncEngine(
             db=self.db,
@@ -165,6 +168,8 @@ class Runtime:
             clock_trust=self.clock_trust,
             tokens=self.tokens,
             camera=self.camera,
+            templates=self.templates,
+            consent=self.consent,
             server_url=self.settings.server_url,
             on_revoked=self.interactions.shutdown,
         )

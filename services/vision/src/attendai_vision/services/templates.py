@@ -98,6 +98,11 @@ class TemplateStore:
             )
             return int(getattr(result, "rowcount", 0) or 0)
 
+    def delete_all(self) -> int:
+        with self._db.session() as s:
+            result = s.execute(delete(BiometricTemplate))
+            return int(getattr(result, "rowcount", 0) or 0)
+
     def count(self) -> int:
         with self._db.session() as s:
             return int(s.scalar(select(func.count()).select_from(BiometricTemplate)) or 0)

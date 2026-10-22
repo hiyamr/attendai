@@ -22,6 +22,7 @@ KEY_CHECK = "key_check"
 LAST_SYNC_AT = "last_sync_at"
 LAST_CONTACT_AT = "last_contact_at"
 ROSTER_ETAG = "roster_etag"
+CONSENT_CONFIRMED_AT = "consent_confirmed_at"
 
 PAIRING_KEYS = (
     DEVICE_ID,
@@ -35,6 +36,7 @@ PAIRING_KEYS = (
     LAST_SYNC_AT,
     LAST_CONTACT_AT,
     ROSTER_ETAG,
+    CONSENT_CONFIRMED_AT,
 )
 
 

@@ -41,6 +41,7 @@ from attendai_vision.log import get_logger
 from attendai_vision.recognition.provider import BiometricProvider, Embedding
 from attendai_vision.services.audit import AuditLog
 from attendai_vision.services.checkin import CheckinService, kiosk_locked, rejected
+from attendai_vision.services.consent_freshness import ConsentFreshness
 from attendai_vision.services.lockout import LockoutService
 from attendai_vision.services.roster import RosterService
 from attendai_vision.services.templates import TemplateStore
@@ -168,6 +169,7 @@ class InteractionManager:
         lockouts: LockoutService,
         audit: AuditLog,
         face_threshold: float,
+        consent: ConsentFreshness,
     ) -> None:
         self._clock = clock
         self._camera = camera
@@ -179,6 +181,7 @@ class InteractionManager:
         self._lockouts = lockouts
         self._audit = audit
         self._face_threshold = face_threshold
+        self._consent = consent
         self._lock = threading.Lock()
         self._active: Interaction | None = None
         self._finished: dict[str, Interaction] = {}
@@ -197,7 +200,7 @@ class InteractionManager:
     def start_checkin(self, student_code: str, owner: str) -> dict[str, Any]:
         status = self._checkin.guard()
         settings = self._roster.settings()
-        if not settings.faceEnabled:
+        if not settings.faceEnabled or not self._consent.face_allowed():
             raise face_unavailable()
         _, provider = self._models()
         if self._lockouts.device_locked():
@@ -221,7 +224,7 @@ class InteractionManager:
         """Tap-to-start face check-in without a code, limited to the current session's group."""
         status = self._checkin.guard()
         settings = self._roster.settings()
-        if not settings.faceEnabled:
+        if not settings.faceEnabled or not self._consent.face_allowed():
             raise face_unavailable()
         _, provider = self._models()
         if self._lockouts.device_locked():
@@ -248,6 +251,12 @@ class InteractionManager:
         self, student_id: str, owner: str, actor_member_id: str | None
     ) -> dict[str, Any]:
         self._models()
+        if not self._consent.face_allowed():
+            raise ApiError(
+                409,
+                "consent_unconfirmed",
+                "This device needs to connect to the internet to confirm consent before enrolling.",
+            )
         student = self._roster.student(student_id)
         if student is None:
             raise ApiError(

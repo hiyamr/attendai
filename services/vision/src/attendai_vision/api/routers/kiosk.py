@@ -72,7 +72,10 @@ def status(runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
             },
             "biometricStorage": {"available": runtime.keyring_available()},
             "features": {
-                "face": settings.faceEnabled and models_ready and camera_status != "not_configured",
+                "face": settings.faceEnabled
+                and models_ready
+                and camera_status != "not_configured"
+                and runtime.consent.face_allowed(),
                 "pin": settings.pinEnabled,
                 "manual": settings.manualEnabled,
             },

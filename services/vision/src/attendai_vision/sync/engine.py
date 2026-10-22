@@ -24,9 +24,11 @@ from attendai_vision.security.passwords import hash_secret
 from attendai_vision.security.tokens import TokenStore
 from attendai_vision.services import device as dev
 from attendai_vision.services.audit import AuditLog
+from attendai_vision.services.consent_freshness import ConsentFreshness
 from attendai_vision.services.device import DeviceInfo, DeviceStore
 from attendai_vision.services.events import EventQueue
 from attendai_vision.services.roster import RosterService
+from attendai_vision.services.templates import TemplateStore
 from attendai_vision.storage import kv
 from attendai_vision.storage.db import Database
 from attendai_vision.storage.models import BiometricTemplate
@@ -83,6 +85,8 @@ class SyncEngine:
         clock_trust: ClockTrust,
         tokens: TokenStore,
         camera: CameraManager,
+        templates: TemplateStore,
+        consent: ConsentFreshness,
         server_url: str,
         on_revoked: Callable[[], None] = lambda: None,
         rng: Callable[[], float] = random.random,
@@ -92,6 +96,8 @@ class SyncEngine:
         self._secrets = secrets
         self._device = device
         self._roster = roster
+        self._templates = templates
+        self._consent = consent
         self._events = events
         self._audit = audit
         self._clock_trust = clock_trust
@@ -150,6 +156,7 @@ class SyncEngine:
         info = self._device.load()
         if not info.paired or info.revoked:
             return
+        self._purge_if_consent_stale()
         async with self._lock:
             now = self._clock.monotonic()
             if now >= self._next_heartbeat:
@@ -242,7 +249,17 @@ class SyncEngine:
         if meta is None or meta.roster_version != response.rosterVersion:
             self._roster_version_hint = response.rosterVersion
             self._next_roster = 0.0
+        else:
+            self._consent.confirm(response.serverTime)
         self.last_error = None
+
+    def _purge_if_consent_stale(self) -> None:
+        """Offline for a week: drop all face data rather than rely on consent we can't check."""
+        if not self._consent.purge_due() or self._templates.count() == 0:
+            return
+        deleted = self._templates.delete_all()
+        self._audit.record("templates_deleted_consent_unconfirmed", None, {"templates": deleted})
+        log.warning("deleted face templates after a week without confirming consent")
 
     def _apply_grant(self, token: str, info: DeviceInfo) -> None:
         try:
@@ -271,9 +288,12 @@ class SyncEngine:
         bundle, new_etag = await self.client.roster(credential, etag)
         self._contact()
         if bundle is None:
+            # Not modified: what we hold is still the server's current roster.
+            self._consent.confirm(self._clock_trust.status().now)
             return False
         payload = self.verify_roster(bundle, info)
         change = self._roster.apply(payload)
+        self._consent.confirm(payload.serverTime)
         self._device.set_value(dev.ROSTER_ETAG, new_etag or f'"{payload.rosterVersion}"')
         if payload.grant.id not in payload.revokedGrantIds:
             self._clock_trust.set_grant(
