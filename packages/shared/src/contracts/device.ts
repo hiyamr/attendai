@@ -114,6 +114,8 @@ export type RosterBranding = {
 export type RosterPayload = {
 	typ: "attendai.roster";
 	deviceId: string;
+	/** Current device name, so renames in the dashboard reach the kiosk. */
+	deviceName: string;
 	organizationId: string;
 	organizationName: string;
 	rosterVersion: string;

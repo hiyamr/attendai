@@ -294,6 +294,10 @@ class SyncEngine:
         payload = self.verify_roster(bundle, info)
         change = self._roster.apply(payload)
         self._consent.confirm(payload.serverTime)
+        # Renames in the dashboard reach the kiosk with the next roster.
+        self._device.set_value(dev.ORGANIZATION_NAME, payload.organizationName)
+        if payload.deviceName:
+            self._device.set_value(dev.DEVICE_NAME, payload.deviceName)
         self._device.set_value(dev.ROSTER_ETAG, new_etag or f'"{payload.rosterVersion}"')
         if payload.grant.id not in payload.revokedGrantIds:
             self._clock_trust.set_grant(

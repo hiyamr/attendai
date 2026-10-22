@@ -86,6 +86,7 @@ class RosterStaffIn(_Model):
 class RosterPayload(_Model):
     typ: Literal["attendai.roster"]
     deviceId: str
+    deviceName: str | None = None
     organizationId: str
     organizationName: str
     rosterVersion: str

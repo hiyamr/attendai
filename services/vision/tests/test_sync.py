@@ -515,3 +515,19 @@ async def test_reports_offline_as_soon_as_the_server_stops_answering(ready: Harn
     ready.clock.advance(61)
     await ready.runtime.sync.tick()
     assert not ready.runtime.sync.online()
+
+
+@respx.mock
+async def test_roster_updates_names(ready: Harness, pin_hash: str) -> None:
+    renamed = roster_payload(ready.clock.wall(), pin_hash=pin_hash, version="v-renamed")
+    renamed["organizationName"] = "Renamed Org"
+    renamed["deviceName"] = "Front desk"
+    respx.get(f"{API}/roster").mock(
+        return_value=httpx.Response(
+            200, json={"data": {"bundle": ready.keys.sign(renamed, "attendai.roster+jws")}}
+        )
+    )
+    await ready.runtime.sync.pull_roster(force=True)
+    info = ready.runtime.device.load()
+    assert info.organization_name == "Renamed Org"
+    assert info.device_name == "Front desk"

@@ -360,6 +360,7 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 
 	const content = {
 		deviceId: target.id,
+		deviceName: target.name,
 		organizationId: target.organizationId,
 		organizationName: org?.name ?? "",
 		timezone: settings.timezone,
