@@ -152,6 +152,12 @@ export const consentRecord = pgTable(
 			.default("biometric"),
 		action: text("action", { enum: ["granted", "withdrawn"] }).notNull(),
 		evidence: text("evidence"),
+		/** student_link: the student's own action on their consent link. paper_form: staff recorded a signed form. */
+		method: text("method", { enum: ["student_link", "paper_form", "staff"] })
+			.notNull()
+			.default("staff"),
+		/** The version of the consent notice the student saw, for student_link consent. */
+		noticeVersion: text("notice_version"),
 		recordedBy: text("recorded_by").references(() => user.id, { onDelete: "set null" }),
 		createdAt: createdAt(),
 	},
@@ -671,4 +677,30 @@ export const platformAuditLog = pgTable(
 		createdAt: createdAt(),
 	},
 	(t) => [index("platform_audit_created_idx").on(t.createdAt)],
+);
+
+/** One-off links a student uses to give or withdraw face check-in consent themselves. */
+export const consentRequest = pgTable(
+	"consent_request",
+	{
+		id: id(),
+		organizationId: orgId(),
+		studentId: text("student_id").notNull(),
+		tokenHash: text("token_hash").notNull(),
+		createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+		createdAt: createdAt(),
+		/** Granting is only possible until then. Withdrawing works for as long as the link exists. */
+		expiresAt: tstz("expires_at").notNull(),
+		respondedAt: tstz("responded_at"),
+		replacedAt: tstz("replaced_at"),
+	},
+	(t) => [
+		foreignKey({
+			name: "consent_request_student_fk",
+			columns: [t.organizationId, t.studentId],
+			foreignColumns: [student.organizationId, student.id],
+		}).onDelete("cascade"),
+		uniqueIndex("consent_request_token_idx").on(t.tokenHash),
+		index("consent_request_student_idx").on(t.studentId),
+	],
 );

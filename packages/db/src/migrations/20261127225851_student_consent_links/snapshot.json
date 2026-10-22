@@ -1,0 +1,487 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "e14f3895-b121-4d05-8676-ef5298deb543",
+  "prevIds": [
+    "685fa15c-e15a-48ea-9fcd-b78f20767141"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "consent_request"
+      ],
+      "writes": [
+        "s|tbl|public.consent_request",
+        "n|tbl|public.consent_request",
+        "e|tbl|public.consent_request",
+        "n|rel|public.consent_request",
+        "n|type|public.consent_request",
+        "n|rel|public.consent_request_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "consent_record",
+        "method"
+      ],
+      "writes": [
+        "s|col|public.consent_record.method",
+        "n|col|public.consent_record.method",
+        "e|col|public.consent_record.method"
+      ],
+      "reads": [
+        "n|tbl|public.consent_record",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "consent_record",
+        "notice_version"
+      ],
+      "writes": [
+        "s|col|public.consent_record.notice_version",
+        "n|col|public.consent_record.notice_version",
+        "e|col|public.consent_record.notice_version"
+      ],
+      "reads": [
+        "n|tbl|public.consent_record",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "consent_request",
+        "consent_request_token_idx"
+      ],
+      "writes": [
+        "s|idx|public.consent_request_token_idx",
+        "n|idx|public.consent_request_token_idx",
+        "e|idx|public.consent_request_token_idx",
+        "n|rel|public.consent_request_token_idx"
+      ],
+      "reads": [
+        "n|tbl|public.consent_request",
+        "n|sch|public",
+        "n|col|public.consent_request.token_hash"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "consent_request",
+        "consent_request_student_idx"
+      ],
+      "writes": [
+        "s|idx|public.consent_request_student_idx",
+        "n|idx|public.consent_request_student_idx",
+        "e|idx|public.consent_request_student_idx",
+        "n|rel|public.consent_request_student_idx"
+      ],
+      "reads": [
+        "n|tbl|public.consent_request",
+        "n|sch|public",
+        "n|col|public.consent_request.student_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "consent_request"
+      ],
+      "writes": [
+        "s|fk|public.consent_request.consent_request_organization_id_organization_id_fkey",
+        "n|fk|public.consent_request.consent_request_organization_id_organization_id_fkey",
+        "e|fk|public.consent_request.consent_request_organization_id_organization_id_fkey",
+        "n|con|public.consent_request.consent_request_organization_id_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.consent_request",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.consent_request.organization_id",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "consent_request"
+      ],
+      "writes": [
+        "s|fk|public.consent_request.consent_request_created_by_user_id_fkey",
+        "n|fk|public.consent_request.consent_request_created_by_user_id_fkey",
+        "e|fk|public.consent_request.consent_request_created_by_user_id_fkey",
+        "n|con|public.consent_request.consent_request_created_by_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.consent_request",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.consent_request.created_by",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "consent_request"
+      ],
+      "writes": [
+        "s|fk|public.consent_request.consent_request_student_fk",
+        "n|fk|public.consent_request.consent_request_student_fk",
+        "e|fk|public.consent_request.consent_request_student_fk",
+        "n|con|public.consent_request.consent_request_student_fk"
+      ],
+      "reads": [
+        "n|tbl|public.consent_request",
+        "n|sch|public",
+        "n|tbl|public.student",
+        "n|sch|public",
+        "n|col|public.consent_request.organization_id",
+        "n|col|public.consent_request.student_id",
+        "n|col|public.student.organization_id",
+        "n|col|public.student.id",
+        "e|uniqueness|public.student.id.organization_id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "consent_request",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_record",
+        "name": "method",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'staff'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_record",
+        "name": "notice_version",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "student_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "token_hash",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "created_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "expires_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "responded_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "replaced_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "consent_request_token_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "token_hash",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "consent_request_student_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "student_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "consent_request_organization_id_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "organization_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "consent_request_created_by_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "created_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "consent_request_student_fk",
+        "nameExplicit": true,
+        "columns": [
+          "organization_id",
+          "student_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "student",
+        "columnsTo": [
+          "organization_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_request",
+        "name": "consent_request_pkey",
+        "columns": [
+          "id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
