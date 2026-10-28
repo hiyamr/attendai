@@ -1,4 +1,5 @@
 import { auditLog, consentRecord, consentRequest, organization, student } from "@attendai/db/schema";
+import { readableOn, type Theme } from "@attendai/shared/branding";
 import { CONSENT_NOTICE_VERSION } from "@attendai/shared/consent";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
@@ -11,6 +12,7 @@ import { assertCan, type MemberContext } from "../context";
 import { randomToken, sha256 } from "../crypto";
 import { AppError, badRequest, notFound } from "../http";
 import { assertStudentAccess } from "../scope";
+import { themeFromSettings } from "./branding";
 import { getSettings } from "./organisation";
 
 /**
@@ -67,13 +69,18 @@ export async function createConsentLink(
 			.select({ name: organization.name })
 			.from(organization)
 			.where(eq(organization.id, ctx.organizationId));
-		const orgName = org?.name ?? "your tutoring centre";
+		const theme = themeFromSettings(settings);
+		const orgName = theme.appName ?? org?.name ?? "your tutoring centre";
 		await sendEmail({
 			to: row.email,
 			subject: `${orgName}: would you like to check in by face?`,
 			category: "consent_request",
 			text: `${orgName} has asked whether you'd like to use face check-in on their attendance kiosk. It's optional, and your PIN always works too.\n\nRead what it involves and choose here:\n${url}\n\nThe link works for ${CONSENT_LINK_DAYS} days.`,
-			html: `<p>${escapeHtml(orgName)} has asked whether you'd like to use face check-in on their attendance kiosk. It's optional, and your PIN always works too.</p><p><a href="${url}">Read what it involves and choose</a></p><p>The link works for ${CONSENT_LINK_DAYS} days.</p>`,
+			html: brandedEmail(
+				theme,
+				orgName,
+				`<p>${escapeHtml(orgName)} has asked whether you'd like to use face check-in on their attendance kiosk. It's optional, and your PIN always works too.</p><p><a href="${url}" style="color:${theme.primary ?? "#1f6f5c"}">Read what it involves and choose</a></p><p>The link works for ${CONSENT_LINK_DAYS} days.</p>`,
+			),
 		});
 		emailed = true;
 	}
@@ -81,6 +88,7 @@ export async function createConsentLink(
 }
 
 export type ConsentLinkView = {
+	organizationId: string;
 	organisationName: string;
 	firstName: string;
 	consent: boolean;
@@ -115,6 +123,7 @@ export async function viewConsentLink(token: string): Promise<ConsentLinkView | 
 	if (!row || row.archivedAt) return null;
 	const expired = row.request.expiresAt.getTime() <= Date.now();
 	return {
+		organizationId: row.request.organizationId,
 		organisationName: row.organisationName,
 		firstName: row.givenName,
 		consent: row.consent,
@@ -171,6 +180,16 @@ export async function respondToConsentLink(token: string, input: z.infer<typeof 
 		});
 	});
 	return { consent: granted };
+}
+
+/**
+ * A simple email in the organisation's colours. Many email apps block embedded images, so the
+ * header uses the organisation's name on its brand colour rather than the logo.
+ */
+function brandedEmail(theme: Theme, orgName: string, body: string): string {
+	const band = theme.sidebar ?? theme.primary ?? "#1f6f5c";
+	const text = readableOn(band);
+	return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto"><div style="background:${band};color:${text};padding:16px 20px;font-weight:bold;font-size:18px">${escapeHtml(orgName)}</div><div style="padding:16px 20px;color:#16201c;line-height:1.5">${body}</div><div style="padding:0 20px 16px;color:#5b6660;font-size:12px">Sent by ${escapeHtml(orgName)} using AttendAI.</div></div>`;
 }
 
 function escapeHtml(value: string) {

@@ -73,7 +73,7 @@ export function AppShell({
 	const [open, setOpen] = useState(false);
 	return (
 		<div className="min-h-svh lg:grid lg:grid-cols-[15.5rem_1fr]">
-			<div className="no-print bg-sidebar hidden border-r lg:block">
+			<div data-brand-sidebar className="no-print bg-sidebar hidden border-r lg:block">
 				<aside className="sticky top-0 flex h-svh flex-col">
 					<SidebarContents memberships={memberships} reviewCount={reviewCount} />
 				</aside>
@@ -84,7 +84,7 @@ export function AppShell({
 						<SheetTrigger render={<Button variant="ghost" size="icon" aria-label="Open navigation" />}>
 							<Menu />
 						</SheetTrigger>
-						<SheetContent side="left" className="bg-sidebar w-72 p-0">
+						<SheetContent data-brand-sidebar side="left" className="bg-sidebar w-72 p-0">
 							<SheetTitle className="sr-only">Navigation</SheetTitle>
 							<SidebarContents
 								memberships={memberships}
@@ -93,9 +93,8 @@ export function AppShell({
 							/>
 						</SheetContent>
 					</Sheet>
-					<Link href="/app" className="flex items-center gap-2 font-semibold tracking-[-0.02em]">
-						<BrandMark className="size-6" />
-						AttendAI
+					<Link href="/app" className="flex min-w-0 items-center gap-2 font-semibold tracking-[-0.02em]">
+						<OrgBrand surface="page" />
 					</Link>
 					<div className="ml-auto flex items-center gap-1">
 						<NotificationsButton />
@@ -128,10 +127,9 @@ function SidebarContents({
 				<Link
 					href="/app"
 					onClick={onNavigate}
-					className="flex items-center gap-2 font-semibold tracking-[-0.02em]"
+					className="flex min-w-0 items-center gap-2 font-semibold tracking-[-0.02em]"
 				>
-					<BrandMark className="size-6" />
-					AttendAI
+					<OrgBrand surface="sidebar" />
 				</Link>
 				<div className="hidden lg:block">
 					<NotificationsButton />
@@ -152,10 +150,16 @@ function SidebarContents({
 									onClick={onNavigate}
 									aria-current={active ? "page" : undefined}
 									className={cn(
-										"text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-ring flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[0.9rem] transition-colors outline-none focus-visible:ring-2",
+										"text-sidebar-foreground/80 hover:bg-sidebar-accent hover:text-sidebar-foreground focus-visible:ring-ring relative flex h-9 items-center gap-2.5 rounded-md px-2.5 text-[0.9rem] transition-colors outline-none focus-visible:ring-2",
 										active && "bg-sidebar-accent text-sidebar-foreground font-medium",
 									)}
 								>
+									{active ? (
+										<span
+											aria-hidden
+											className="absolute inset-y-2 left-0 w-[3px] rounded-full bg-[var(--brand-accent,var(--primary))]"
+										/>
+									) : null}
 									<Icon
 										className={cn("size-4", active ? "text-primary" : "text-muted-foreground")}
 										aria-hidden
@@ -182,9 +186,63 @@ function SidebarContents({
 					Open attendance kiosk
 				</Link>
 				<UserMenu />
+				<PoweredBy />
 			</div>
 		</div>
 	);
+}
+
+/**
+ * The organisation's logo and name. AttendAI's own mark is only used when the organisation hasn't
+ * set a logo or an app name.
+ */
+function OrgBrand({ surface }: { surface: "sidebar" | "page" }) {
+	const org = useOrg();
+	const brand = org.brand;
+	const name = brand?.appName ?? null;
+	const onDark = surface === "sidebar" ? brand?.sidebarDark : false;
+	const img = (src: string, className: string) => (
+		// biome-ignore lint/performance/noImgElement: small data URL logo from the organisation theme
+		<img
+			src={src}
+			alt={name ? "" : org.organizationName}
+			className={cn("h-8 w-auto max-w-40 object-contain", className)}
+		/>
+	);
+	let logo: React.ReactNode = null;
+	if (brand?.logo || brand?.logoDark) {
+		const either = (brand.logo ?? brand.logoDark) as string;
+		if (onDark === true) logo = img((brand.logoDark ?? brand.logo) as string, "");
+		else if (onDark === false) logo = img(either, "");
+		else if (brand.logo && brand.logoDark) {
+			logo = (
+				<>
+					{img(brand.logo, "dark:hidden")}
+					{img(brand.logoDark, "hidden dark:block")}
+				</>
+			);
+		} else logo = img(either, "");
+	}
+	if (!logo && !name) {
+		return (
+			<>
+				<BrandMark className="size-6" />
+				AttendAI
+			</>
+		);
+	}
+	return (
+		<>
+			{logo}
+			{name ? <span className="truncate">{name}</span> : null}
+		</>
+	);
+}
+
+function PoweredBy() {
+	const brand = useOrg().brand;
+	if (!brand?.logo && !brand?.logoDark && !brand?.appName) return null;
+	return <p className="text-muted-foreground px-1.5 text-[0.7rem]">Powered by AttendAI</p>;
 }
 
 function OrganisationSwitcher({ memberships }: { memberships: Membership[] }) {
@@ -200,10 +258,6 @@ function OrganisationSwitcher({ memberships }: { memberships: Membership[] }) {
 					/>
 				}
 			>
-				{org.logoDataUrl ? (
-					// biome-ignore lint/performance/noImgElement: small data URL logo
-					<img src={org.logoDataUrl} alt="" className="size-8 shrink-0 rounded object-contain" />
-				) : null}
 				<span className="min-w-0 flex-1">
 					<span className="block truncate text-sm font-medium">{org.organizationName}</span>
 					<span className="text-muted-foreground block text-xs">{ROLE_LABELS[org.role]}</span>

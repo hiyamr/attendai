@@ -1,15 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { Schibsted_Grotesk } from "next/font/google";
 
 import "../index.css";
 import Providers from "@/components/providers";
 import PwaRegistration from "@/components/pwa-registration";
 
-const grotesk = Schibsted_Grotesk({
-	variable: "--font-grotesk",
-	subsets: ["latin"],
-	display: "swap",
-});
+import { fontVariables } from "./brand-fonts";
 
 export const metadata: Metadata = {
 	title: {
@@ -33,7 +28,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
 	return (
-		<html lang="en-GB" suppressHydrationWarning className={grotesk.variable}>
+		<html lang="en-GB" suppressHydrationWarning className={fontVariables}>
 			<body>
 				<PwaRegistration />
 				<Providers>{children}</Providers>

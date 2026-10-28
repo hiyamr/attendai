@@ -1,8 +1,10 @@
 import { organizationSettings } from "@attendai/db/schema";
+import { BRAND_FONT_IDS, BRAND_RADII, type Theme, themeProblems } from "@attendai/shared/branding";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/services";
+
 import { audit } from "../audit";
 import { assertCan, type MemberContext } from "../context";
 import { badRequest } from "../http";
@@ -21,98 +23,138 @@ const LOGO_TYPES = {
 		b.subarray(0, 4).toString("ascii") === "RIFF" && b.subarray(8, 12).toString("ascii") === "WEBP",
 } as const;
 
+const colour = z.string().nullable();
+const image = z.string().max(400_000, "That image is too large.").nullable();
+
 export const brandingSchema = z
 	.object({
-		brandColour: z
-			.string()
-			.regex(/^#[0-9a-fA-F]{6}$/, "Use a colour like #1f6f5c.")
-			.nullable(),
-		logoDataUrl: z.string().max(400_000, "The logo is too large.").nullable(),
+		appName: z.string().trim().max(40).nullable(),
+		primary: colour,
+		accent: colour,
+		sidebar: colour,
+		background: colour,
+		headingFont: z.enum(BRAND_FONT_IDS).nullable(),
+		bodyFont: z.enum(BRAND_FONT_IDS).nullable(),
+		radius: z.enum(Object.keys(BRAND_RADII) as [keyof typeof BRAND_RADII]).nullable(),
+		logo: image,
+		logoDark: image,
+		icon: image,
 		kioskWelcome: z.string().trim().max(KIOSK_WELCOME_MAX_LENGTH).nullable(),
 		kioskCss: z.string().max(KIOSK_CSS_MAX_LENGTH).nullable(),
 	})
 	.partial();
-
-export type Branding = {
-	brandColour: string | null;
-	logoDataUrl: string | null;
-	kioskWelcome: string | null;
-	kioskCss: string | null;
-};
-
-function luminance(hex: string): number {
-	const channel = (i: number) => {
-		const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
-		return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-	};
-	return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
-}
-
-/** Contrast of white button text on the brand colour (WCAG 2). */
-export function contrastWithWhite(hex: string): number {
-	return 1.05 / (luminance(hex) + 0.05);
-}
 
 export function checkLogo(dataUrl: string): string | null {
 	const match = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl);
 	if (!match) return "Upload a PNG, JPEG or WebP image.";
 	const type = match[1] as keyof typeof LOGO_TYPES;
 	const bytes = Buffer.from(match[2] ?? "", "base64");
-	if (bytes.length > LOGO_MAX_BYTES) return "Keep the logo under 200 KB.";
+	if (bytes.length > LOGO_MAX_BYTES) return "Keep images under 200 KB.";
 	if (!LOGO_TYPES[type](bytes)) return "That file isn't the image type it claims to be.";
 	return null;
 }
 
-export async function getBranding(organizationId: string): Promise<Branding> {
-	const settings = await getSettings(organizationId);
+/** Contrast of white button text on the brand colour (WCAG 2). Kept for older callers. */
+export { contrast } from "@attendai/shared/branding";
+
+type StoredTheme = Partial<
+	Pick<
+		Theme,
+		| "appName"
+		| "accent"
+		| "sidebar"
+		| "background"
+		| "headingFont"
+		| "bodyFont"
+		| "radius"
+		| "logoDark"
+		| "icon"
+	>
+>;
+
+type ThemeSource = {
+	brandColour: string | null;
+	logoDataUrl: string | null;
+	kioskWelcome: string | null;
+	kioskCss: string | null;
+	theme: unknown;
+};
+
+export async function getTheme(organizationId: string): Promise<Theme> {
+	return themeFromSettings(await getSettings(organizationId));
+}
+
+export function themeFromSettings(settings: ThemeSource): Theme {
+	const stored = (settings.theme ?? {}) as StoredTheme;
 	return {
-		brandColour: settings.brandColour,
-		logoDataUrl: settings.logoDataUrl,
+		appName: stored.appName ?? null,
+		primary: settings.brandColour,
+		accent: stored.accent ?? null,
+		sidebar: stored.sidebar ?? null,
+		background: stored.background ?? null,
+		headingFont: stored.headingFont ?? null,
+		bodyFont: stored.bodyFont ?? null,
+		radius: stored.radius ?? null,
+		logo: settings.logoDataUrl,
+		logoDark: stored.logoDark ?? null,
+		icon: stored.icon ?? null,
 		kioskWelcome: settings.kioskWelcome,
 		kioskCss: settings.kioskCss,
 	};
 }
 
-export async function updateBranding(
-	ctx: MemberContext,
-	input: z.infer<typeof brandingSchema>,
-): Promise<Branding> {
+export async function updateTheme(ctx: MemberContext, input: z.infer<typeof brandingSchema>): Promise<Theme> {
 	assertCan(ctx, "settings.manage");
-	const next: Partial<Branding> = {};
-	if (input.brandColour !== undefined) {
-		if (input.brandColour && contrastWithWhite(input.brandColour) < 4.5) {
-			const message = "White text isn't readable on that colour. Choose a darker shade.";
-			throw badRequest(message, [{ path: "brandColour", message }]);
-		}
-		next.brandColour = input.brandColour ? input.brandColour.toLowerCase() : null;
+	const current = await getTheme(ctx.organizationId);
+	const next: Theme = { ...current };
+	for (const key of Object.keys(input) as (keyof Theme)[]) {
+		const value = input[key];
+		if (value === undefined) continue;
+		(next as Record<string, unknown>)[key] = typeof value === "string" ? value.trim() || null : value;
 	}
-	if (input.logoDataUrl !== undefined) {
-		if (input.logoDataUrl) {
-			const problem = checkLogo(input.logoDataUrl);
-			if (problem) throw badRequest(problem, [{ path: "logoDataUrl", message: problem }]);
-		}
-		next.logoDataUrl = input.logoDataUrl || null;
+	for (const key of ["primary", "accent", "sidebar", "background"] as const) {
+		if (next[key]) next[key] = next[key].toLowerCase();
 	}
-	if (input.kioskWelcome !== undefined) next.kioskWelcome = input.kioskWelcome || null;
-	if (input.kioskCss !== undefined) {
-		const { css, errors } = cleanKioskCss(input.kioskCss ?? "");
-		if (errors.length) {
-			throw badRequest(errors[0] ?? "The CSS isn't allowed.", [
-				{ path: "kioskCss", message: errors.join("\n") },
-			]);
+	const problems = themeProblems(next).filter((p) => p.path in input);
+	for (const key of ["logo", "logoDark", "icon"] as const) {
+		const value = next[key];
+		if (key in input && value) {
+			const problem = checkLogo(value);
+			if (problem) problems.push({ path: key, message: problem });
 		}
-		next.kioskCss = css || null;
 	}
-	await getSettings(ctx.organizationId);
+	if ("kioskCss" in input) {
+		const { css, errors } = cleanKioskCss(next.kioskCss ?? "");
+		if (errors.length) problems.push({ path: "kioskCss", message: errors.join("\n") });
+		else next.kioskCss = css || null;
+	}
+	if (problems.length) throw badRequest(problems[0]?.message ?? "Check the branding.", problems);
+
 	await db
 		.update(organizationSettings)
-		.set(next)
+		.set({
+			brandColour: next.primary,
+			logoDataUrl: next.logo,
+			kioskWelcome: next.kioskWelcome,
+			kioskCss: next.kioskCss,
+			theme: {
+				appName: next.appName,
+				accent: next.accent,
+				sidebar: next.sidebar,
+				background: next.background,
+				headingFont: next.headingFont,
+				bodyFont: next.bodyFont,
+				radius: next.radius,
+				logoDark: next.logoDark,
+				icon: next.icon,
+			},
+		})
 		.where(eq(organizationSettings.organizationId, ctx.organizationId));
 	await audit(db, ctx, {
 		action: "branding.updated",
 		entityType: "organisation",
 		entityId: ctx.organizationId,
-		metadata: { changed: Object.keys(next) },
+		metadata: { changed: Object.keys(input) },
 	});
-	return getBranding(ctx.organizationId);
+	return next;
 }

@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 
 import { auditLog, device, platformAuditLog, session, user } from "@attendai/db/schema";
+import { contrast, themeCss } from "@attendai/shared/branding";
 import type { RosterPayload } from "@attendai/shared/contracts/device";
 import { and, eq } from "drizzle-orm";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { cleanKioskCss } from "@/server/kiosk-css";
 import { adminCheckValid, issueAdminCheck, type PlatformActor } from "@/server/platform";
-import { checkLogo, contrastWithWhite, updateBranding } from "@/server/services/branding";
+import { checkLogo, updateTheme } from "@/server/services/branding";
 import { authenticateDevice, buildRoster } from "@/server/services/devices";
 import {
 	getOrganisationDetail,
@@ -73,30 +74,67 @@ describe("kiosk CSS", () => {
 
 describe("branding", () => {
 	it("checks colour contrast and logo contents", () => {
-		expect(contrastWithWhite("#1f6f5c")).toBeGreaterThan(4.5);
-		expect(contrastWithWhite("#ffe066")).toBeLessThan(4.5);
+		expect(contrast("#1f6f5c", "#ffffff")).toBeGreaterThan(4.5);
+		expect(contrast("#ffe066", "#ffffff")).toBeLessThan(4.5);
 		expect(checkLogo(PNG)).toBeNull();
 		expect(checkLogo("data:image/png;base64,PHN2Zz48L3N2Zz4=")).toMatch(/isn't the image type/);
 		expect(checkLogo("data:image/svg+xml;base64,PHN2Zz4=")).toMatch(/PNG, JPEG or WebP/);
 	});
 
-	it("only lets owners and administrators change it", async () => {
-		await expectCode(updateBranding(a.org.tutor, { kioskWelcome: "Hello" }), "forbidden");
-		await expectCode(updateBranding(a.org.admin, { brandColour: "#ffe066" }), "bad_request");
-		await expectCode(updateBranding(a.org.admin, { kioskCss: ".a { display: none }" }), "bad_request");
+	it("only lets owners and administrators change it, and checks every value", async () => {
+		await expectCode(updateTheme(a.org.tutor, { kioskWelcome: "Hello" }), "forbidden");
+		await expectCode(updateTheme(a.org.admin, { primary: "#ffe066" }), "bad_request");
+		await expectCode(updateTheme(a.org.admin, { sidebar: "#777777" }), "bad_request");
+		await expectCode(updateTheme(a.org.admin, { background: "#444444" }), "bad_request");
+		await expectCode(
+			updateTheme(a.org.admin, { logoDark: "data:image/svg+xml;base64,PHN2Zz4=" }),
+			"bad_request",
+		);
+		await expectCode(updateTheme(a.org.admin, { kioskCss: ".a { display: none }" }), "bad_request");
+	});
+
+	it("turns a theme into CSS that only holds checked values", () => {
+		const css = themeCss({
+			primary: "#22306b",
+			accent: "#e8590c",
+			sidebar: "#22306b",
+			background: "#ffffff",
+			headingFont: "manrope",
+			bodyFont: "open-sans",
+			radius: "rounded",
+		});
+		expect(css).toContain("--primary: #22306b");
+		expect(css).toContain("--sidebar-foreground: #ffffff");
+		expect(css).toContain("var(--font-brand-open-sans)");
+		expect(css).toContain("--radius: 0.875rem");
+		expect(css).toContain("[data-brand-sidebar]");
+		const hostile = themeCss({
+			primary: "red; } body { display: none",
+			headingFont: "x; } body {" as never,
+			radius: "huge" as never,
+		});
+		expect(hostile).toBe("");
 	});
 
 	it("reaches devices in the signed roster", async () => {
-		await updateBranding(a.org.owner, {
-			brandColour: "#1F6F5C",
-			logoDataUrl: PNG,
+		await updateTheme(a.org.owner, {
+			primary: "#1F6F5C",
+			sidebar: "#22306b",
+			bodyFont: "open-sans",
+			radius: "rounded",
+			appName: "Juliet Attendance",
+			logo: PNG,
 			kioskWelcome: "Welcome to Juliet",
 			kioskCss: ".kiosk-header { background: #0f2a24; }",
 		});
 		const { device: kiosk } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		const { payload } = decodeJws<RosterPayload>((await buildRoster(kiosk)).jws);
-		expect(payload.settings.branding).toEqual({
+		expect(payload.settings.branding).toMatchObject({
 			colour: "#1f6f5c",
+			sidebar: "#22306b",
+			bodyFont: "open-sans",
+			radius: "rounded",
+			appName: "Juliet Attendance",
 			logo: PNG,
 			welcome: "Welcome to Juliet",
 			css: ".kiosk-header { background: #0f2a24; }",

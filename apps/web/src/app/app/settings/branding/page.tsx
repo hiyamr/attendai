@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 
 import { getMemberContext } from "@/server/context";
 import { KIOSK_CSS_ALLOWED } from "@/server/kiosk-css";
-import { getBranding } from "@/server/services/branding";
+import { getTheme } from "@/server/services/branding";
 import { getOrganisation } from "@/server/services/organisation";
 
 import { ReadOnlyNote, SettingsHeading } from "../_components/settings-ui";
@@ -14,8 +14,8 @@ export const metadata: Metadata = { title: "Branding" };
 export default async function BrandingPage() {
 	const ctx = await getMemberContext();
 	if (!ctx) return null;
-	const [branding, organisation] = await Promise.all([
-		getBranding(ctx.organizationId),
+	const [theme, organisation] = await Promise.all([
+		getTheme(ctx.organizationId),
 		getOrganisation(ctx.organizationId),
 	]);
 	const canEdit = can(ctx.role, "settings.manage");
@@ -24,7 +24,7 @@ export default async function BrandingPage() {
 		<div>
 			<SettingsHeading
 				title="Branding"
-				description="Your logo on the kiosk and in the sidebar here, and your colour and welcome line on the kiosk. Kiosks pick up changes at their next sync."
+				description="Make AttendAI look like your organisation: logos, colours, fonts and corners. It applies to this dashboard, your kiosks, consent pages and emails. Kiosks pick up changes at their next sync."
 			/>
 			{!canEdit ? (
 				<ReadOnlyNote>
@@ -33,7 +33,7 @@ export default async function BrandingPage() {
 				</ReadOnlyNote>
 			) : null}
 			<BrandingForm
-				initial={branding}
+				initial={theme}
 				organisationName={organisation.name}
 				canEdit={canEdit}
 				allowedProperties={KIOSK_CSS_ALLOWED}

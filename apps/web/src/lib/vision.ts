@@ -123,6 +123,14 @@ export type KioskBranding = {
 	logo: string | null;
 	welcome: string | null;
 	css: string | null;
+	appName?: string | null;
+	accent?: string | null;
+	sidebar?: string | null;
+	background?: string | null;
+	headingFont?: string | null;
+	bodyFont?: string | null;
+	radius?: string | null;
+	logoDark?: string | null;
 };
 
 export type KioskStatus = {

@@ -6,8 +6,14 @@ import { createContext, use } from "react";
 export type OrgContextValue = {
 	organizationId: string;
 	organizationName: string;
-	/** The organisation's logo as a data URL, if an owner or administrator set one. */
-	logoDataUrl?: string | null;
+	/** The organisation's identity from its theme, shown ahead of AttendAI's. */
+	brand?: {
+		appName: string | null;
+		logo: string | null;
+		logoDark: string | null;
+		/** true: dark brand sidebar, false: light brand sidebar, null: AttendAI's default sidebar. */
+		sidebarDark: boolean | null;
+	};
 	timezone: string;
 	role: Role;
 	memberId: string;

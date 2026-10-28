@@ -1,8 +1,9 @@
+import { themeCss } from "@attendai/shared/branding";
 import { CONSENT_NOTICE_VERSION, consentNotice } from "@attendai/shared/consent";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-import { BrandMark } from "@/components/brand";
+import { getTheme } from "@/server/services/branding";
 import { viewConsentLink } from "@/server/services/consent";
 
 import { ConsentChoice } from "./consent-choice";
@@ -17,14 +18,39 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
 	const { token } = await params;
 	const view = await viewConsentLink(token);
 	if (!view) notFound();
+	const theme = await getTheme(view.organizationId);
+	const css = themeCss(theme);
+	const name = theme.appName ?? view.organisationName;
 	const sections = consentNotice(view.organisationName);
 
 	return (
 		<div className="bg-background min-h-svh px-5 py-10">
+			{css ? <style>{css}</style> : null}
 			<main className="mx-auto max-w-xl space-y-6">
-				<div className="flex items-center gap-2 text-sm font-semibold">
-					<BrandMark className="size-6" />
-					{view.organisationName}
+				<div className="flex items-center gap-3 text-sm font-semibold">
+					{theme.logo ? (
+						// biome-ignore lint/performance/noImgElement: data URL logo from the organisation theme
+						<img src={theme.logo} alt={name} className="h-10 w-auto max-w-48 object-contain dark:hidden" />
+					) : null}
+					{theme.logoDark ? (
+						// biome-ignore lint/performance/noImgElement: data URL logo from the organisation theme
+						<img
+							src={theme.logoDark}
+							alt={name}
+							className={
+								theme.logo
+									? "hidden h-10 w-auto max-w-48 object-contain dark:block"
+									: "h-10 w-auto max-w-48 object-contain"
+							}
+						/>
+					) : null}
+					{theme.logo || theme.logoDark ? (
+						theme.appName ? (
+							<span>{theme.appName}</span>
+						) : null
+					) : (
+						<span>{name}</span>
+					)}
 				</div>
 				<div className="space-y-2">
 					<h1 className="text-2xl font-semibold tracking-[-0.02em]">
@@ -47,7 +73,9 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
 					expired={view.expired}
 					organisationName={view.organisationName}
 				/>
-				<p className="text-muted-foreground text-xs">Notice version {CONSENT_NOTICE_VERSION}.</p>
+				<p className="text-muted-foreground text-xs">
+					Notice version {CONSENT_NOTICE_VERSION}. {name} uses AttendAI for attendance.
+				</p>
 			</main>
 		</div>
 	);

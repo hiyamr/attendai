@@ -1,5 +1,6 @@
 "use client";
 
+import { type BrandFontId, type BrandRadius, readableOn, themeCss } from "@attendai/shared/branding";
 import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
 import { Label } from "@attendai/ui/components/label";
@@ -23,9 +24,11 @@ import {
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/brand";
 import { formatTime, formatTimeRange } from "@/lib/format";
+import { getKioskSetting, setKioskSetting } from "@/lib/local-db";
 import {
 	type CheckinResult,
 	type Health,
+	type KioskBranding,
 	type KioskSession,
 	type KioskStatus,
 	loadKioskToken,
@@ -115,12 +118,29 @@ export function Kiosk() {
 	);
 }
 
+/** Branding saved from the last status, so the unlock and pairing screens show the organisation too. */
+function useSavedBrand() {
+	const [saved, setSaved] = useState<{ branding: KioskBranding; organizationName: string | null } | null>(
+		null,
+	);
+	useEffect(() => {
+		void getKioskSetting("brand")
+			.then((raw) => setSaved(raw ? JSON.parse(raw) : null))
+			.catch(() => setSaved(null));
+	}, []);
+	return saved;
+}
+
 function Shell({ children }: { children: React.ReactNode }) {
+	const saved = useSavedBrand();
+	const brand = saved?.branding ?? null;
+	const name = brand?.appName ?? saved?.organizationName ?? null;
 	return (
-		<div className="bg-background flex min-h-svh flex-col">
+		<div className="kiosk-brand bg-background flex min-h-svh flex-col">
+			<KioskTheme brand={brand} />
 			<header className="flex items-center gap-2 px-5 py-4">
-				<BrandMark className="size-6" />
-				<span className="font-semibold tracking-[-0.02em]">AttendAI</span>
+				<KioskLogo brand={brand} onDark={false} />
+				<span className="font-semibold tracking-[-0.02em]">{name ?? "AttendAI"}</span>
 			</header>
 			<main className="flex flex-1 items-center justify-center px-5 pb-10">{children}</main>
 		</div>
@@ -473,6 +493,13 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 
 	const s = status.data;
 	const brand = s?.branding;
+	useEffect(() => {
+		if (!s) return;
+		void setKioskSetting(
+			"brand",
+			JSON.stringify({ branding: s.branding ?? null, organizationName: s.organizationName }),
+		).catch(() => undefined);
+	}, [s]);
 	const session = sessions.data?.current ?? null;
 	const next = sessions.data?.next ?? null;
 	const tz = browserTimezone();
@@ -563,21 +590,19 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	}
 
 	return (
-		<div
-			className="kiosk-brand bg-background flex h-svh flex-col overflow-hidden"
-			style={brandStyle(brand?.colour)}
-		>
-			{brand?.css ? <BrandCss css={brand.css} /> : null}
-			<header className="kiosk-header bg-surface flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-[clamp(1rem,3vw,2rem)] py-3">
+		<div className="kiosk-brand bg-background flex h-svh flex-col overflow-hidden">
+			<KioskTheme brand={brand} />
+			<header
+				data-brand-sidebar
+				className="kiosk-header bg-surface flex flex-wrap items-center gap-x-4 gap-y-2 border-b px-[clamp(1rem,3vw,2rem)] py-3"
+			>
 				<div className="flex items-center gap-2">
-					{brand?.logo ? (
-						// biome-ignore lint/performance/noImgElement: data URL from the signed roster, shown offline
-						<img src={brand.logo} alt="" className="kiosk-logo h-9 w-auto max-w-40 object-contain" />
-					) : (
-						<BrandMark className="size-7" />
-					)}
+					<KioskLogo
+						brand={brand}
+						onDark={Boolean(brand?.sidebar && readableOn(brand.sidebar) === "#ffffff")}
+					/>
 					<div className="leading-tight">
-						<p className="font-semibold">{s?.organizationName ?? "AttendAI"}</p>
+						<p className="font-semibold">{brand?.appName ?? s?.organizationName ?? "AttendAI"}</p>
 						<p className="text-muted-foreground text-xs">{s?.deviceName}</p>
 					</div>
 				</div>
@@ -717,15 +742,32 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	);
 }
 
-/** Brand colour for the primary buttons. The server only accepts colours dark enough for white text. */
-function brandStyle(colour: string | null | undefined): React.CSSProperties | undefined {
-	if (!colour) return undefined;
-	return {
-		"--primary": colour,
-		"--primary-hover": `color-mix(in oklch, ${colour} 82%, black)`,
-		"--primary-foreground": "#ffffff",
-		"--primary-soft": `color-mix(in oklch, ${colour} 14%, white)`,
-	} as React.CSSProperties;
+/** The organisation theme for the kiosk page. themeCss only emits checked colours and known fonts. */
+function KioskTheme({ brand }: { brand: KioskBranding | null | undefined }) {
+	if (!brand) return null;
+	const css = themeCss({
+		primary: brand.colour,
+		accent: brand.accent ?? null,
+		sidebar: brand.sidebar ?? null,
+		background: brand.background ?? null,
+		headingFont: (brand.headingFont ?? null) as BrandFontId | null,
+		bodyFont: (brand.bodyFont ?? null) as BrandFontId | null,
+		radius: (brand.radius ?? null) as BrandRadius | null,
+	});
+	return (
+		<>
+			{css ? <style>{css}</style> : null}
+			{brand.css ? <BrandCss css={brand.css} /> : null}
+		</>
+	);
+}
+
+/** The organisation's logo, picking the version that suits the background. AttendAI's mark only as a fallback. */
+function KioskLogo({ brand, onDark }: { brand: KioskBranding | null | undefined; onDark: boolean }) {
+	const src = onDark ? (brand?.logoDark ?? brand?.logo) : (brand?.logo ?? brand?.logoDark);
+	if (!src) return <BrandMark className="size-7" />;
+	// biome-ignore lint/performance/noImgElement: data URL from the signed roster, shown offline
+	return <img src={src} alt="" className="kiosk-logo h-9 w-auto max-w-44 object-contain" />;
 }
 
 /**

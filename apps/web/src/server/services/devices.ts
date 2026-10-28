@@ -51,6 +51,7 @@ import {
 } from "../crypto";
 import { AppError, badRequest, conflict, forbidden, notFound } from "../http";
 import { applyEvent } from "./attendance";
+import { themeFromSettings } from "./branding";
 import { notifyAdmins } from "./notifications";
 import { getSettings } from "./organisation";
 import { ensureMaterialised } from "./sessions";
@@ -370,12 +371,7 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 			manualEnabled: settings.checkInManual,
 			livenessEnabled: settings.livenessEnabled,
 			faceThreshold: settings.faceThreshold,
-			branding: {
-				colour: settings.brandColour,
-				logo: settings.logoDataUrl,
-				welcome: settings.kioskWelcome,
-				css: settings.kioskCss,
-			},
+			branding: rosterBranding(themeFromSettings(settings)),
 		},
 		sessions: sessions.map((s) => ({
 			id: s.id,
@@ -980,4 +976,22 @@ export async function hasKioskPassphrase(memberId: string) {
 		.from(memberKioskPin)
 		.where(eq(memberKioskPin.memberId, memberId));
 	return Boolean(row);
+}
+
+/** The theme as kiosks receive it. The icon stays on the server: kiosks don't need it. */
+function rosterBranding(theme: ReturnType<typeof themeFromSettings>) {
+	return {
+		colour: theme.primary,
+		logo: theme.logo,
+		welcome: theme.kioskWelcome,
+		css: theme.kioskCss,
+		appName: theme.appName,
+		accent: theme.accent,
+		sidebar: theme.sidebar,
+		background: theme.background,
+		headingFont: theme.headingFont,
+		bodyFont: theme.bodyFont,
+		radius: theme.radius,
+		logoDark: theme.logoDark,
+	};
 }
