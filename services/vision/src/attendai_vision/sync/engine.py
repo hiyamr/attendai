@@ -113,6 +113,7 @@ class SyncEngine:
         self._next_push = 0.0
         self._heartbeat_failures = 0
         self._roster_version_hint: str | None = None
+        self._force_roster = False
         self.last_error: str | None = None
 
     @property
@@ -165,7 +166,8 @@ class SyncEngine:
             if info.revoked:
                 return
             if now >= self._next_roster:
-                await self._roster_step()
+                force, self._force_roster = self._force_roster, False
+                await self._roster_step(force=force)
             if now >= self._next_push and not self._device.load().revoked:
                 await self._push_step(force=False)
 
@@ -247,8 +249,11 @@ class SyncEngine:
         self._apply_grant(response.grant, info)
         meta = self._roster.meta()
         if meta is None or meta.roster_version != response.rosterVersion:
+            # The server says our roster is out of date, so fetch it in full: a cached
+            # "not modified" answer must not leave the kiosk on old names or settings.
             self._roster_version_hint = response.rosterVersion
             self._next_roster = 0.0
+            self._force_roster = True
         else:
             self._consent.confirm(response.serverTime)
         self.last_error = None

@@ -531,3 +531,29 @@ async def test_roster_updates_names(ready: Harness, pin_hash: str) -> None:
     info = ready.runtime.device.load()
     assert info.organization_name == "Renamed Org"
     assert info.device_name == "Front desk"
+
+
+@respx.mock
+async def test_heartbeat_with_new_version_fetches_the_full_roster(
+    ready: Harness, pin_hash: str
+) -> None:
+    newer = roster_payload(ready.clock.wall(), pin_hash=pin_hash, version="v-newer")
+    newer["organizationName"] = "Newer Org"
+    bundle = ready.keys.sign(newer, "attendai.roster+jws")
+
+    def roster(request: httpx.Request) -> httpx.Response:
+        # A stale "not modified" for conditional requests, as a cache in front might give.
+        if request.headers.get("If-None-Match"):
+            return httpx.Response(304)
+        return httpx.Response(200, json={"data": {"bundle": bundle}})
+
+    ready.runtime.device.set_value("roster_etag", '"v1"')
+    respx.post(f"{API}/heartbeat").mock(
+        return_value=httpx.Response(200, json=heartbeat_response(ready, version="v-newer"))
+    )
+    respx.get(f"{API}/roster").mock(side_effect=roster)
+    respx.post(f"{API}/events").mock(
+        return_value=httpx.Response(200, json={"data": {"results": []}})
+    )
+    await ready.runtime.sync.tick()
+    assert ready.runtime.device.load().organization_name == "Newer Org"
