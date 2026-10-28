@@ -69,6 +69,8 @@ export const organizationSettings = pgTable("organization_settings", {
 	kioskWelcome: text("kiosk_welcome"),
 	// Checked and cleaned on save; only applied inside the kiosk page.
 	kioskCss: text("kiosk_css"),
+	/** The rest of the organisation theme: colours, fonts, corner style, app name, extra logos. */
+	theme: jsonb("theme").$type<Record<string, unknown>>().notNull().default({}),
 	// Set by a platform administrator. Members can't use the app and devices stop syncing while set.
 	suspendedAt: tstz("suspended_at"),
 	suspendedReason: text("suspended_reason"),

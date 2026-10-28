@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "3244722f-dc93-488d-ac44-845af105b647",
+  "prevIds": [
+    "e14f3895-b121-4d05-8676-ef5298deb543"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organization_settings",
+        "theme"
+      ],
+      "writes": [
+        "s|col|public.organization_settings.theme",
+        "n|col|public.organization_settings.theme",
+        "e|col|public.organization_settings.theme"
+      ],
+      "reads": [
+        "n|tbl|public.organization_settings",
+        "n|sch|public"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization_settings",
+        "name": "theme",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
