@@ -30,6 +30,18 @@ class RosterBranding(_Model):
     )
     welcome: str | None = Field(default=None, max_length=120)
     css: str | None = Field(default=None, max_length=20_000)
+    appName: str | None = Field(default=None, max_length=40)
+    accent: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    sidebar: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    background: str | None = Field(default=None, pattern=r"^#[0-9a-fA-F]{6}$")
+    headingFont: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,32}$")
+    bodyFont: str | None = Field(default=None, pattern=r"^[a-z0-9-]{1,32}$")
+    radius: Literal["sharp", "standard", "rounded"] | None = None
+    logoDark: str | None = Field(
+        default=None,
+        max_length=300_000,
+        pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$",
+    )
 
     @field_validator("css")
     @classmethod

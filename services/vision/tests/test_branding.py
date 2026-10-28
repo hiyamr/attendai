@@ -33,13 +33,13 @@ def test_branding_reaches_kiosk_status(ready: Harness, pin_hash: str) -> None:
     )
     with ready.client() as client:
         status = client.get("/status", headers=auth(kiosk_token(client))).json()["data"]
-    assert status["branding"] == branding
+    assert {k: status["branding"][k] for k in branding} == branding
 
 
 def test_missing_branding_is_empty(ready: Harness) -> None:
     with ready.client() as client:
         status = client.get("/status", headers=auth(kiosk_token(client))).json()["data"]
-    assert status["branding"] == {"colour": None, "logo": None, "welcome": None, "css": None}
+    assert all(value is None for value in status["branding"].values())
 
 
 @pytest.mark.parametrize(
@@ -50,6 +50,8 @@ def test_missing_branding_is_empty(ready: Harness) -> None:
         {"css": "</style><script>alert(1)</script>"},
         {"logo": "data:image/svg+xml;base64,PHN2Zz4="},
         {"colour": "red"},
+        {"headingFont": "x; } body { display:none"},
+        {"radius": "huge"},
     ],
 )
 def test_unsafe_branding_is_refused(
