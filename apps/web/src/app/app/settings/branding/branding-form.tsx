@@ -9,7 +9,6 @@ import {
 	isHex,
 	readableOn,
 	type Theme,
-	themeCss,
 	themeProblems,
 } from "@attendai/shared/branding";
 import { Button } from "@attendai/ui/components/button";
@@ -19,25 +18,16 @@ import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
 import { cn } from "@attendai/ui/lib/utils";
-import {
-	CalendarDays,
-	ImageUp,
-	Keyboard,
-	LayoutDashboard,
-	ScanFace,
-	Trash2,
-	Users,
-	Wifi,
-} from "lucide-react";
+import { ImageUp, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { FormAlert } from "@/components/auth/form-bits";
-import { BrandMark } from "@/components/brand";
 import { ApiError, api, errorMessage } from "@/lib/api";
 
 import { Panel } from "../_components/settings-ui";
+import { BrandPreview } from "./brand-preview";
 
 const IMAGE_MAX_BYTES = 200 * 1024;
 
@@ -103,274 +93,183 @@ export function BrandingForm({
 	}
 
 	return (
-		<form onSubmit={save} className="space-y-5" noValidate>
-			{errors.form ? <FormAlert>{errors.form}</FormAlert> : null}
-
-			<Preview theme={theme} organisationName={organisationName} />
-
-			<Panel title="Identity" description="Shown instead of AttendAI wherever your organisation appears.">
-				<div className="space-y-5">
-					<TextRow
-						label="App name"
-						hint="Optional. For example, “Attendance”. Leave blank to show your logo, or your organisation name."
-						value={theme.appName ?? ""}
-						maxLength={40}
-						disabled={!canEdit}
-						onChange={(v) => set("appName", v || null)}
-						error={message("appName")}
-					/>
-					<ImageRow
-						label="Logo for light backgrounds"
-						hint="Used on white pages, the consent page and light sidebars."
-						value={theme.logo}
-						maxSide={512}
-						disabled={!canEdit}
-						onChange={(v) => set("logo", v)}
-						error={message("logo")}
-						previewClass="bg-white"
-					/>
-					<ImageRow
-						label="Logo for dark backgrounds"
-						hint="A white or light version, used on a dark sidebar, the kiosk header and in dark mode."
-						value={theme.logoDark}
-						maxSide={512}
-						disabled={!canEdit}
-						onChange={(v) => set("logoDark", v)}
-						error={message("logoDark")}
-						previewClass="bg-[#1b1f2e]"
-					/>
-					<ImageRow
-						label="App icon"
-						hint="A square mark for the browser tab. 256 pixels works well."
-						value={theme.icon}
-						maxSide={256}
-						disabled={!canEdit}
-						onChange={(v) => set("icon", v)}
-						error={message("icon")}
-						previewClass="bg-white"
-					/>
-				</div>
-			</Panel>
-
-			<Panel
-				title="Colours"
-				description="We check every colour so text stays readable. Dark mode uses lighter versions automatically."
-			>
-				<div className="grid gap-5 sm:grid-cols-2">
-					<ColourRow
-						label="Primary"
-						hint="Buttons, links and focus outlines."
-						value={theme.primary}
-						disabled={!canEdit}
-						onChange={(v) => set("primary", v)}
-						error={message("primary")}
-						note={
-							isHex(theme.primary) ? `White text: ${contrast(theme.primary, "#ffffff").toFixed(1)}:1` : null
-						}
-					/>
-					<ColourRow
-						label="Accent"
-						hint="Small highlights, like the marker on the current page."
-						value={theme.accent}
-						disabled={!canEdit}
-						onChange={(v) => set("accent", v)}
-						error={message("accent")}
-					/>
-					<ColourRow
-						label="Sidebar and kiosk header"
-						hint="Text colour is picked for you."
-						value={theme.sidebar}
-						disabled={!canEdit}
-						onChange={(v) => set("sidebar", v)}
-						error={message("sidebar")}
-						note={
-							isHex(theme.sidebar)
-								? `Text: ${readableOn(theme.sidebar) === "#ffffff" ? "white" : "dark"}`
-								: null
-						}
-					/>
-					<ColourRow
-						label="Page background"
-						hint="Keep it very light. Light mode only."
-						value={theme.background}
-						disabled={!canEdit}
-						onChange={(v) => set("background", v)}
-						error={message("background")}
-					/>
-				</div>
-			</Panel>
-
-			<Panel title="Typography and shape">
-				<div className="grid gap-5 sm:grid-cols-3">
-					<SelectRow
-						label="Heading font"
-						value={theme.headingFont ?? ""}
-						disabled={!canEdit}
-						onChange={(v) => set("headingFont", (v || null) as BrandFontId | null)}
-						options={BRAND_FONTS.map((f) => ({ value: f.id, label: f.label }))}
-						placeholder="Same as body"
-					/>
-					<SelectRow
-						label="Body font"
-						value={theme.bodyFont ?? ""}
-						disabled={!canEdit}
-						onChange={(v) => set("bodyFont", (v || null) as BrandFontId | null)}
-						options={BRAND_FONTS.map((f) => ({ value: f.id, label: f.label }))}
-						placeholder="AttendAI default"
-					/>
-					<SelectRow
-						label="Corners"
-						value={theme.radius ?? ""}
-						disabled={!canEdit}
-						onChange={(v) => set("radius", (v || null) as BrandRadius | null)}
-						options={(Object.keys(BRAND_RADII) as BrandRadius[]).map((r) => ({
-							value: r,
-							label: r === "sharp" ? "Sharp" : r === "standard" ? "Standard" : "Rounded",
-						}))}
-						placeholder="AttendAI default"
-					/>
-				</div>
-				<p className="text-muted-foreground mt-3 text-sm">
-					Fonts are hosted by AttendAI, so kiosks can use them offline once they&apos;ve loaded them online.
-				</p>
-			</Panel>
-
-			<Panel title="Kiosk" description="Extra touches for the check-in screen.">
-				<div className="space-y-5">
-					<TextRow
-						label="Welcome line"
-						hint="Shown above the check-in buttons."
-						value={theme.kioskWelcome ?? ""}
-						maxLength={120}
-						disabled={!canEdit}
-						onChange={(v) => set("kioskWelcome", v || null)}
-						error={message("kioskWelcome")}
-					/>
-					<CssRow
-						value={theme.kioskCss ?? ""}
-						disabled={!canEdit}
-						onChange={(v) => set("kioskCss", v || null)}
-						error={message("kioskCss")}
-						allowedProperties={allowedProperties}
-					/>
-				</div>
-			</Panel>
-
-			{canEdit ? (
-				<div className="bg-background/95 sticky bottom-0 flex flex-wrap items-center gap-2 border-t py-3">
-					<Button type="submit" disabled={pending || !dirty || Object.keys(live).length > 0}>
-						{pending ? <Spinner /> : null}
-						Save branding
-					</Button>
-					{dirty ? (
-						<Button type="button" variant="ghost" onClick={() => setTheme(initial)}>
-							Undo changes
-						</Button>
-					) : null}
-					{Object.keys(live).length > 0 ? (
-						<span className="text-destructive text-sm">Fix the highlighted fields to save.</span>
-					) : null}
-				</div>
-			) : null}
-		</form>
-	);
-}
-
-/** A small dashboard and kiosk drawn with the theme, scoped so the rest of the page keeps its look. */
-function Preview({ theme, organisationName }: { theme: Theme; organisationName: string }) {
-	const css = themeCss(theme, ".brand-preview");
-	const sidebarDark = isHex(theme.sidebar) && readableOn(theme.sidebar) === "#ffffff";
-	const name = theme.appName ?? null;
-	const logo = (onDark: boolean) => {
-		const src = onDark ? (theme.logoDark ?? theme.logo) : (theme.logo ?? theme.logoDark);
-		if (!src && !name) {
-			return (
-				<>
-					<BrandMark className="size-5" />
-					<span>AttendAI</span>
-				</>
-			);
-		}
-		return (
-			<>
-				{/* biome-ignore lint/performance/noImgElement: data URL preview */}
-				{src ? <img src={src} alt="" className="h-7 w-auto max-w-32 object-contain" /> : null}
-				{name ? <span className="truncate">{name}</span> : null}
-			</>
-		);
-	};
-	return (
-		<Panel title="Preview">
-			{css ? <style>{css}</style> : null}
-			<div className="brand-preview grid gap-4 lg:grid-cols-[3fr_2fr]">
-				<div className="bg-background overflow-hidden rounded-[var(--radius)] border">
-					<div className="grid grid-cols-[9.5rem_1fr]">
-						<div data-brand-sidebar className="bg-sidebar text-sidebar-foreground border-r p-3 text-sm">
-							<div className="mb-3 flex min-w-0 items-center gap-2 font-semibold">{logo(sidebarDark)}</div>
-							{[
-								{ icon: LayoutDashboard, label: "Dashboard", active: true },
-								{ icon: CalendarDays, label: "Sessions" },
-								{ icon: Users, label: "Students" },
-							].map(({ icon: Icon, label, active }) => (
-								<div
-									key={label}
-									className={cn(
-										"relative flex h-8 items-center gap-2 rounded-[calc(var(--radius)*0.75)] px-2",
-										active && "bg-sidebar-accent font-medium",
-									)}
-								>
-									{active ? (
-										<span className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-[var(--brand-accent,var(--primary))]" />
-									) : null}
-									<Icon className={cn("size-4", active ? "text-primary" : "text-muted-foreground")} />
-									{label}
-								</div>
-							))}
-							<p className="text-muted-foreground mt-6 text-[0.65rem]">Powered by AttendAI</p>
-						</div>
-						<div className="space-y-3 p-4">
-							<h3 className="text-lg font-semibold tracking-[-0.02em]">Good morning</h3>
-							<div className="bg-surface rounded-[var(--radius)] border p-3 text-sm">
-								<p className="font-medium">Year 9 Science</p>
-								<p className="text-muted-foreground text-xs">Starts at 15:45 · 18 expected</p>
-							</div>
-							<div className="flex flex-wrap gap-2">
-								<span className="bg-primary text-primary-foreground inline-flex h-8 items-center rounded-[calc(var(--radius)*0.75)] px-3 text-sm font-medium">
-									Start session
-								</span>
-								<span className="text-primary inline-flex h-8 items-center px-1 text-sm font-medium underline underline-offset-4">
-									View register
-								</span>
-							</div>
-						</div>
-					</div>
-				</div>
-				<div className="bg-background flex flex-col overflow-hidden rounded-[var(--radius)] border">
-					<div
-						data-brand-sidebar
-						className="bg-surface flex items-center gap-2 border-b px-3 py-2 text-sm font-semibold"
-					>
-						{logo(sidebarDark)}
-						{!name ? <span className="truncate">{organisationName}</span> : null}
-						<Wifi className="text-muted-foreground ml-auto size-4" />
-					</div>
-					<div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 text-center">
-						{theme.kioskWelcome ? (
-							<p className="text-muted-foreground text-xs">{theme.kioskWelcome}</p>
-						) : null}
-						<h3 className="font-semibold">Check in for Year 9 Science</h3>
-						<span className="bg-primary text-primary-foreground inline-flex h-10 w-full items-center justify-center gap-2 rounded-[var(--radius)] text-sm font-semibold">
-							<ScanFace className="size-4" />
-							Check in with my face
-						</span>
-						<span className="border-border-strong bg-surface inline-flex h-10 w-full items-center justify-center gap-2 rounded-[var(--radius)] border-2 text-sm font-semibold">
-							<Keyboard className="size-4" />
-							Check in with my PIN
-						</span>
-					</div>
-				</div>
+		<form
+			onSubmit={save}
+			noValidate
+			className="grid gap-6 xl:grid-cols-[minmax(22rem,0.8fr)_minmax(0,1.2fr)] xl:items-start"
+		>
+			<div className="xl:sticky xl:top-6 xl:order-2">
+				<BrandPreview theme={theme} organisationName={organisationName} />
 			</div>
-		</Panel>
+			<div className="min-w-0 space-y-5 xl:order-1">
+				{errors.form ? <FormAlert>{errors.form}</FormAlert> : null}
+
+				<Panel title="Identity" description="Shown instead of AttendAI wherever your organisation appears.">
+					<div className="space-y-5">
+						<TextRow
+							label="App name"
+							hint="Optional. For example, “Attendance”. Leave blank to show your logo, or your organisation name."
+							value={theme.appName ?? ""}
+							maxLength={40}
+							disabled={!canEdit}
+							onChange={(v) => set("appName", v || null)}
+							error={message("appName")}
+						/>
+						<ImageRow
+							label="Logo for light backgrounds"
+							hint="Used on white pages, the consent page and light sidebars."
+							value={theme.logo}
+							maxSide={512}
+							disabled={!canEdit}
+							onChange={(v) => set("logo", v)}
+							error={message("logo")}
+							previewClass="bg-white"
+						/>
+						<ImageRow
+							label="Logo for dark backgrounds"
+							hint="A white or light version, used on a dark sidebar, the kiosk header and in dark mode."
+							value={theme.logoDark}
+							maxSide={512}
+							disabled={!canEdit}
+							onChange={(v) => set("logoDark", v)}
+							error={message("logoDark")}
+							previewClass="bg-[#1b1f2e]"
+						/>
+						<ImageRow
+							label="App icon"
+							hint="A square mark for the browser tab. 256 pixels works well."
+							value={theme.icon}
+							maxSide={256}
+							disabled={!canEdit}
+							onChange={(v) => set("icon", v)}
+							error={message("icon")}
+							previewClass="bg-white"
+						/>
+					</div>
+				</Panel>
+
+				<Panel
+					title="Colours"
+					description="We check every colour so text stays readable. Dark mode uses lighter versions automatically."
+				>
+					<div className="grid gap-5 sm:grid-cols-2">
+						<ColourRow
+							label="Primary"
+							hint="Buttons, links and focus outlines."
+							value={theme.primary}
+							disabled={!canEdit}
+							onChange={(v) => set("primary", v)}
+							error={message("primary")}
+							note={
+								isHex(theme.primary) ? `White text: ${contrast(theme.primary, "#ffffff").toFixed(1)}:1` : null
+							}
+						/>
+						<ColourRow
+							label="Accent"
+							hint="Small highlights, like the marker on the current page."
+							value={theme.accent}
+							disabled={!canEdit}
+							onChange={(v) => set("accent", v)}
+							error={message("accent")}
+						/>
+						<ColourRow
+							label="Sidebar and kiosk header"
+							hint="Text colour is picked for you."
+							value={theme.sidebar}
+							disabled={!canEdit}
+							onChange={(v) => set("sidebar", v)}
+							error={message("sidebar")}
+							note={
+								isHex(theme.sidebar)
+									? `Text: ${readableOn(theme.sidebar) === "#ffffff" ? "white" : "dark"}`
+									: null
+							}
+						/>
+						<ColourRow
+							label="Page background"
+							hint="Keep it very light. Light mode only."
+							value={theme.background}
+							disabled={!canEdit}
+							onChange={(v) => set("background", v)}
+							error={message("background")}
+						/>
+					</div>
+				</Panel>
+
+				<Panel title="Typography and shape">
+					<div className="grid gap-5 sm:grid-cols-3">
+						<SelectRow
+							label="Heading font"
+							value={theme.headingFont ?? ""}
+							disabled={!canEdit}
+							onChange={(v) => set("headingFont", (v || null) as BrandFontId | null)}
+							options={BRAND_FONTS.map((f) => ({ value: f.id, label: f.label }))}
+							placeholder="Same as body"
+						/>
+						<SelectRow
+							label="Body font"
+							value={theme.bodyFont ?? ""}
+							disabled={!canEdit}
+							onChange={(v) => set("bodyFont", (v || null) as BrandFontId | null)}
+							options={BRAND_FONTS.map((f) => ({ value: f.id, label: f.label }))}
+							placeholder="AttendAI default"
+						/>
+						<SelectRow
+							label="Corners"
+							value={theme.radius ?? ""}
+							disabled={!canEdit}
+							onChange={(v) => set("radius", (v || null) as BrandRadius | null)}
+							options={(Object.keys(BRAND_RADII) as BrandRadius[]).map((r) => ({
+								value: r,
+								label: r === "sharp" ? "Sharp" : r === "standard" ? "Standard" : "Rounded",
+							}))}
+							placeholder="AttendAI default"
+						/>
+					</div>
+					<p className="text-muted-foreground mt-3 text-sm">
+						Fonts are hosted by AttendAI, so kiosks can use them offline once they&apos;ve loaded them online.
+					</p>
+				</Panel>
+
+				<Panel title="Kiosk" description="Extra touches for the check-in screen.">
+					<div className="space-y-5">
+						<TextRow
+							label="Welcome line"
+							hint="Shown above the check-in buttons."
+							value={theme.kioskWelcome ?? ""}
+							maxLength={120}
+							disabled={!canEdit}
+							onChange={(v) => set("kioskWelcome", v || null)}
+							error={message("kioskWelcome")}
+						/>
+						<CssRow
+							value={theme.kioskCss ?? ""}
+							disabled={!canEdit}
+							onChange={(v) => set("kioskCss", v || null)}
+							error={message("kioskCss")}
+							allowedProperties={allowedProperties}
+						/>
+					</div>
+				</Panel>
+
+				{canEdit ? (
+					<div className="bg-background sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t px-1 py-3 shadow-[0_-12px_16px_-12px_rgb(0_0_0/0.25)]">
+						<Button type="submit" disabled={pending || !dirty || Object.keys(live).length > 0}>
+							{pending ? <Spinner /> : null}
+							Save branding
+						</Button>
+						{dirty ? (
+							<Button type="button" variant="ghost" onClick={() => setTheme(initial)}>
+								Undo changes
+							</Button>
+						) : null}
+						{Object.keys(live).length > 0 ? (
+							<span className="text-destructive text-sm">Fix the highlighted fields to save.</span>
+						) : null}
+					</div>
+				) : null}
+			</div>
+		</form>
 	);
 }
 

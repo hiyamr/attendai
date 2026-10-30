@@ -21,7 +21,7 @@ export default async function BrandingPage() {
 	const canEdit = can(ctx.role, "settings.manage");
 
 	return (
-		<div>
+		<div data-settings-wide>
 			<SettingsHeading
 				title="Branding"
 				description="Make AttendAI look like your organisation: logos, colours, fonts and corners. It applies to this dashboard, your kiosks, consent pages and emails. Kiosks pick up changes at their next sync."
