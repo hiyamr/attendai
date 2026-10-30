@@ -11,7 +11,8 @@
  * Ground is a laminated board; sessions are coloured magnet blocks on a time grid.
  * State is drawn in stroke: confirmed is solid, pending or provisional is dashed.
  */
-:root {
+:root,
+.light {
 	--background: oklch(0.975 0.004 120);
 	--foreground: oklch(0.22 0.012 160);
 	--surface: oklch(1 0 0);

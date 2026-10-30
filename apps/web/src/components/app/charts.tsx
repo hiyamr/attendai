@@ -110,13 +110,13 @@ export function AttendanceTrendChart({ data, height = 200 }: { data: TrendPoint[
 					<Area
 						type="linear"
 						dataKey="percent"
-						stroke="var(--status-present)"
+						stroke="var(--chart-1)"
 						strokeWidth={2}
-						fill="var(--status-present)"
+						fill="var(--chart-1)"
 						fillOpacity={0.08}
 						isAnimationActive={false}
-						dot={{ r: 2.5, strokeWidth: 0, fill: "var(--status-present)" }}
-						activeDot={{ r: 4, strokeWidth: 0, fill: "var(--status-present)" }}
+						dot={{ r: 2.5, strokeWidth: 0, fill: "var(--chart-1)" }}
+						activeDot={{ r: 4, strokeWidth: 0, fill: "var(--chart-1)" }}
 					/>
 				</AreaChart>
 			</ResponsiveContainer>
