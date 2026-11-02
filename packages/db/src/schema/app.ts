@@ -133,15 +133,22 @@ export const studentPin = pgTable(
 	],
 );
 
-export const memberKioskPin = pgTable("member_kiosk_pin", {
-	memberId: text("member_id")
-		.primaryKey()
-		.references(() => member.id, { onDelete: "cascade" }),
-	organizationId: orgId(),
-	offlineVerifier: text("offline_verifier").notNull(),
-	version: integer("version").notNull().default(1),
-	updatedAt: updatedAt(),
-});
+/** A staff member's kiosk sign-in: their kiosk ID and a hash of their personal passphrase. */
+export const memberKioskPin = pgTable(
+	"member_kiosk_pin",
+	{
+		memberId: text("member_id")
+			.primaryKey()
+			.references(() => member.id, { onDelete: "cascade" }),
+		organizationId: orgId(),
+		/** Typed at the kiosk with the passphrase. Unique within the organisation and changeable. */
+		staffCode: text("staff_code"),
+		offlineVerifier: text("offline_verifier").notNull(),
+		version: integer("version").notNull().default(1),
+		updatedAt: updatedAt(),
+	},
+	(t) => [uniqueIndex("member_kiosk_pin_staff_code_idx").on(t.organizationId, t.staffCode)],
+);
 
 export const consentRecord = pgTable(
 	"consent_record",

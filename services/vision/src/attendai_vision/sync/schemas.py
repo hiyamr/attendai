@@ -93,6 +93,7 @@ class RosterStaffIn(_Model):
     name: str
     role: Literal["owner", "admin", "tutor"]
     pinVerifier: str | None = None
+    staffCode: str | None = Field(default=None, max_length=32)
 
 
 class RosterPayload(_Model):

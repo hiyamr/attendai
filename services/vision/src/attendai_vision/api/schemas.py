@@ -23,16 +23,16 @@ class GrantBody(_Body):
 
 class ElevateBody(_Body):
     grant: str | None = Field(default=None, max_length=8192)
-    memberId: str | None = Field(default=None, max_length=128)
+    staffCode: str | None = Field(default=None, min_length=1, max_length=32)
     passphrase: str | None = Field(default=None, max_length=256)
 
     @model_validator(mode="after")
     def _one_form(self) -> Self:
         has_grant = self.grant is not None
-        has_any_personal = self.memberId is not None or self.passphrase is not None
-        has_personal = self.memberId is not None and self.passphrase is not None
+        has_any_personal = self.staffCode is not None or self.passphrase is not None
+        has_personal = self.staffCode is not None and self.passphrase is not None
         if has_grant == has_any_personal or (has_any_personal and not has_personal):
-            raise ValueError("send either a grant or a memberId and passphrase")
+            raise ValueError("send either a grant or a staffCode and passphrase")
         return self
 
 

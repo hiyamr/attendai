@@ -34,7 +34,6 @@ import { FaceCapture } from "./face-capture";
 
 type Area = "staff" | "biometric_admin" | "device_admin";
 type Token = { token: string; scopes: string[]; expiresAt: string; memberName?: string };
-type StaffMember = { memberId: string; name: string; role: string };
 type RosterStudent = {
 	id: string;
 	code: string;
@@ -186,8 +185,7 @@ export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: (
 }
 
 function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (token: Token) => void }) {
-	const [staff, setStaff] = useState<StaffMember[] | null>(null);
-	const [memberId, setMemberId] = useState("");
+	const [staffCode, setStaffCode] = useState("");
 	const [passphrase, setPassphrase] = useState("");
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -203,28 +201,20 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 		return () => window.clearTimeout(idleTimer.current);
 	}, [restartIdle]);
 
-	useEffect(() => {
-		vision<{ staff: StaffMember[] }>("/staff")
-			.then((result) => {
-				setStaff(result.staff);
-				if (result.staff.length === 1) setMemberId(result.staff[0]?.memberId ?? "");
-			})
-			.catch(() => setStaff([]));
-	}, []);
-
 	return (
 		<form
 			className="w-full max-w-md space-y-5"
 			onSubmit={async (event) => {
 				event.preventDefault();
-				if (!memberId) {
-					setError("Choose your name first.");
-					return;
-				}
 				setPending(true);
 				setError(null);
 				try {
-					onToken(await vision<Token>("/elevate", { json: { memberId, passphrase }, token: "kiosk" }));
+					onToken(
+						await vision<Token>("/elevate", {
+							json: { staffCode: staffCode.trim(), passphrase },
+							token: "kiosk",
+						}),
+					);
 				} catch (caught) {
 					setError(
 						caught instanceof VisionError && caught.retryAfterSeconds
@@ -242,61 +232,56 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 		>
 			<div className="space-y-1.5">
 				<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff only</h2>
-				<p className="text-muted-foreground text-sm">Choose your name and enter your own kiosk passphrase.</p>
+				<p className="text-muted-foreground text-sm">
+					Enter your kiosk ID and passphrase. You&apos;ll find your ID in AttendAI under Settings, then
+					Profile.
+				</p>
 			</div>
 			{error ? (
 				<p role="alert" className="text-destructive text-sm">
 					{error}
 				</p>
 			) : null}
-			{staff === null ? (
-				<Spinner />
-			) : staff.length === 0 ? (
-				<p className="text-muted-foreground rounded-md border border-dashed px-3 py-2 text-sm">
-					Nobody has set a kiosk passphrase for this device yet. Sign in to AttendAI, open Settings, then
-					Profile, and set your kiosk passphrase there.
-				</p>
-			) : (
-				<>
-					<div className="space-y-1.5">
-						<Label htmlFor="staff-member">Your name</Label>
-						<NativeSelect
-							id="staff-member"
-							value={memberId}
-							onChange={(e) => {
-								setMemberId(e.target.value);
-								setError(null);
-								restartIdle();
-							}}
-							className="h-12 w-full"
-						>
-							<NativeSelectOption value="">Choose your name</NativeSelectOption>
-							{staff.map((member) => (
-								<NativeSelectOption key={member.memberId} value={member.memberId}>
-									{member.name}
-								</NativeSelectOption>
-							))}
-						</NativeSelect>
-					</div>
-					<div className="space-y-1.5">
-						<Label htmlFor="staff-pass">Your kiosk passphrase</Label>
-						<Input
-							id="staff-pass"
-							type="password"
-							value={passphrase}
-							onChange={(e) => {
-								setPassphrase(e.target.value);
-								restartIdle();
-							}}
-							className="h-12"
-							autoComplete="off"
-							required
-						/>
-					</div>
-				</>
-			)}
+			<div className="space-y-1.5">
+				<Label htmlFor="staff-code">Kiosk ID</Label>
+				<Input
+					id="staff-code"
+					value={staffCode}
+					onChange={(e) => {
+						setStaffCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+						setError(null);
+						restartIdle();
+					}}
+					className="tabular h-12 font-mono text-lg tracking-[0.08em]"
+					autoComplete="off"
+					autoCapitalize="characters"
+					inputMode="text"
+					maxLength={12}
+					required
+				/>
+			</div>
+			<div className="space-y-1.5">
+				<Label htmlFor="staff-pass">Passphrase</Label>
+				<Input
+					id="staff-pass"
+					type="password"
+					value={passphrase}
+					onChange={(e) => {
+						setPassphrase(e.target.value);
+						restartIdle();
+					}}
+					className="h-12"
+					autoComplete="off"
+					required
+				/>
+			</div>
 			<div className="flex flex-wrap gap-3">
-				<Button type="submit" size="xl" className="flex-1" disabled={pending || !passphrase || !memberId}>
+				<Button
+					type="submit"
+					size="xl"
+					className="flex-1"
+					disabled={pending || !passphrase || staffCode.length < 4}
+				>
 					{pending ? <Spinner /> : null}
 					Open staff tools
 				</Button>

@@ -326,6 +326,7 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 			name: user.name,
 			role: member.role,
 			pinVerifier: memberKioskPin.offlineVerifier,
+			staffCode: memberKioskPin.staffCode,
 		})
 		.from(member)
 		.innerJoin(user, eq(user.id, member.userId))
@@ -348,6 +349,7 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 			name: s.name,
 			role: s.role as "owner" | "admin" | "tutor",
 			pinVerifier: s.pinVerifier ?? null,
+			staffCode: s.staffCode ?? null,
 		}));
 
 	const revoked = await db
@@ -956,26 +958,92 @@ export async function setKioskPassphrase(ctx: MemberContext, passphrase: string 
 	const problem = validateKioskPassphrase(passphrase);
 	if (problem) throw badRequest(problem);
 	const verifier = await hashSecret(passphrase);
+	const existing = await kioskAccess(ctx.memberId);
+	const staffCode = existing?.staffCode ?? (await freeStaffCode(ctx.organizationId));
 	await db
 		.insert(memberKioskPin)
-		.values({ memberId: ctx.memberId, organizationId: ctx.organizationId, offlineVerifier: verifier })
+		.values({
+			memberId: ctx.memberId,
+			organizationId: ctx.organizationId,
+			offlineVerifier: verifier,
+			staffCode,
+		})
 		.onConflictDoUpdate({
 			target: memberKioskPin.memberId,
-			set: { offlineVerifier: verifier, version: sql`${memberKioskPin.version} + 1` },
+			set: { offlineVerifier: verifier, staffCode, version: sql`${memberKioskPin.version} + 1` },
 		});
 	await audit(db, ctx, {
 		action: "member.kiosk_passphrase_set",
 		entityType: "member",
 		entityId: ctx.memberId,
 	});
+	return { staffCode };
+}
+
+export const STAFF_CODE_PATTERN = /^[A-Z0-9]{4,12}$/;
+
+/** A random six-digit kiosk ID nobody else in the organisation uses. */
+async function freeStaffCode(organizationId: string): Promise<string> {
+	for (let attempt = 0; attempt < 30; attempt++) {
+		const code = String(Math.floor(100000 + Math.random() * 900000));
+		const [taken] = await db
+			.select({ id: memberKioskPin.memberId })
+			.from(memberKioskPin)
+			.where(and(eq(memberKioskPin.organizationId, organizationId), eq(memberKioskPin.staffCode, code)));
+		if (!taken) return code;
+	}
+	throw new Error("Could not find a free kiosk ID");
+}
+
+async function kioskAccess(memberId: string) {
+	const [row] = await db
+		.select({ staffCode: memberKioskPin.staffCode, organizationId: memberKioskPin.organizationId })
+		.from(memberKioskPin)
+		.where(eq(memberKioskPin.memberId, memberId));
+	return row ?? null;
+}
+
+/** The member's kiosk ID, assigning one if their passphrase was set before IDs existed. */
+export async function getKioskAccess(
+	ctx: MemberContext,
+): Promise<{ hasPassphrase: boolean; staffCode: string | null }> {
+	const row = await kioskAccess(ctx.memberId);
+	if (!row) return { hasPassphrase: false, staffCode: null };
+	if (row.staffCode) return { hasPassphrase: true, staffCode: row.staffCode };
+	const staffCode = await freeStaffCode(ctx.organizationId);
+	await db.update(memberKioskPin).set({ staffCode }).where(eq(memberKioskPin.memberId, ctx.memberId));
+	return { hasPassphrase: true, staffCode };
+}
+
+/** Changes the member's kiosk ID. It must be unique within the organisation. */
+export async function setKioskStaffCode(ctx: MemberContext, raw: string) {
+	const staffCode = raw.trim().toUpperCase();
+	if (!STAFF_CODE_PATTERN.test(staffCode)) {
+		throw badRequest("Use 4 to 12 letters or numbers, with no spaces.", [
+			{ path: "staffCode", message: "Use 4 to 12 letters or numbers, with no spaces." },
+		]);
+	}
+	const row = await kioskAccess(ctx.memberId);
+	if (!row) throw badRequest("Set your kiosk passphrase first.");
+	const [taken] = await db
+		.select({ id: memberKioskPin.memberId })
+		.from(memberKioskPin)
+		.where(
+			and(eq(memberKioskPin.organizationId, ctx.organizationId), eq(memberKioskPin.staffCode, staffCode)),
+		);
+	if (taken && taken.id !== ctx.memberId) {
+		throw conflict("Someone else in your organisation already uses that kiosk ID.");
+	}
+	await db
+		.update(memberKioskPin)
+		.set({ staffCode, version: sql`${memberKioskPin.version} + 1` })
+		.where(eq(memberKioskPin.memberId, ctx.memberId));
+	await audit(db, ctx, { action: "member.kiosk_id_changed", entityType: "member", entityId: ctx.memberId });
+	return { staffCode };
 }
 
 export async function hasKioskPassphrase(memberId: string) {
-	const [row] = await db
-		.select({ id: memberKioskPin.memberId })
-		.from(memberKioskPin)
-		.where(eq(memberKioskPin.memberId, memberId));
-	return Boolean(row);
+	return Boolean(await kioskAccess(memberId));
 }
 
 /** The theme as kiosks receive it. The icon stays on the server: kiosks don't need it. */

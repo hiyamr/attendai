@@ -1,4 +1,3 @@
-import contextlib
 from typing import Any
 
 from fastapi import APIRouter, Query
@@ -7,7 +6,6 @@ from fastapi.responses import StreamingResponse
 from attendai_vision import DETECTOR_MODEL_ID, RECOGNISER_MODEL_ID
 from attendai_vision.api.deps import KioskToken, RuntimeDep
 from attendai_vision.api.schemas import FaceStartBody, PinCheckinBody, ok
-from attendai_vision.runtime import Runtime
 from attendai_vision.services.roster import SessionRecord
 from attendai_vision.timeutil import iso
 
@@ -134,27 +132,6 @@ def stream(
         media_type="multipart/x-mixed-replace; boundary=frame",
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
-
-
-def _staff_with_passphrase(runtime: Runtime) -> list[dict[str, str]]:
-    return [
-        {"memberId": m.member_id, "name": m.name, "role": m.role}
-        for m in runtime.roster.all_staff()
-        if m.pin_verifier
-    ]
-
-
-@router.get("/staff")
-async def staff(runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
-    """Staff who have set a personal kiosk passphrase. Names and roles only."""
-    members = _staff_with_passphrase(runtime)
-    if not members:
-        # Someone may have just set the first passphrase: fetch the roster once.
-        with contextlib.suppress(Exception):
-            await runtime.sync.pull_roster(force=True)
-        members = _staff_with_passphrase(runtime)
-    members.sort(key=lambda m: m["name"].casefold())
-    return ok({"staff": members})
 
 
 @router.post("/checkin/pin")

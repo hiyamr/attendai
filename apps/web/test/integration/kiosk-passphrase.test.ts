@@ -2,7 +2,13 @@ import type { RosterPayload } from "@attendai/shared/contracts/device";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { verifySecret } from "@/server/crypto";
-import { buildRoster, hasKioskPassphrase, setKioskPassphrase } from "@/server/services/devices";
+import {
+	buildRoster,
+	getKioskAccess,
+	hasKioskPassphrase,
+	setKioskPassphrase,
+	setKioskStaffCode,
+} from "@/server/services/devices";
 
 import { createFixture, decodeJws, expectCode, pairTestDevice, type TestOrgFixture } from "./helpers";
 
@@ -39,5 +45,25 @@ describe("personal kiosk passphrases", () => {
 		const { device: kiosk } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		const { payload } = decodeJws<RosterPayload>((await buildRoster(kiosk)).jws);
 		expect(payload.staff.find((s) => s.memberId === a.org.admin.memberId)?.pinVerifier).toBeNull();
+	});
+});
+
+describe("kiosk IDs", () => {
+	it("are assigned with the first passphrase, can be changed and must be unique", async () => {
+		const tutor = await setKioskPassphrase(a.org.tutor, "tutor has own words");
+		expect(tutor?.staffCode).toMatch(/^\d{6}$/);
+		expect((await getKioskAccess(a.org.tutor)).staffCode).toBe(tutor?.staffCode);
+		await setKioskStaffCode(a.org.tutor, " tess01 ");
+		expect((await getKioskAccess(a.org.tutor)).staffCode).toBe("TESS01");
+		await expectCode(setKioskStaffCode(a.org.owner, "TESS01"), "conflict");
+		await expectCode(setKioskStaffCode(a.org.tutor, "a b"), "bad_request");
+		const again = await setKioskPassphrase(a.org.tutor, "tutor changed words");
+		expect(again?.staffCode).toBe("TESS01");
+	});
+
+	it("reach devices with each staff member", async () => {
+		const { device: kiosk } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
+		const { payload } = decodeJws<RosterPayload>((await buildRoster(kiosk)).jws);
+		expect(payload.staff.find((s) => s.memberId === a.org.tutor.memberId)?.staffCode).toBe("TESS01");
 	});
 });

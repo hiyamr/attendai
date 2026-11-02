@@ -20,7 +20,6 @@ from tests.conftest import (
 ENDPOINTS: list[tuple[str, str, dict[str, Any] | None, str | None]] = [
     ("GET", "/status", None, "kiosk"),
     ("GET", "/sessions/current", None, "kiosk"),
-    ("GET", "/staff", None, "kiosk"),
     ("POST", "/checkin/face/start", {"studentCode": "C100"}, "kiosk"),
     ("POST", "/checkin/face/identify", None, "kiosk"),
     ("GET", "/interactions/x/feedback", None, "kiosk"),
@@ -131,7 +130,7 @@ def test_tutor_passphrase_opens_tutor_areas_only(ready: Harness) -> None:
     with ready.client() as client:
         kiosk = kiosk_token(client)
         r = client.post(
-            "/elevate", json={"memberId": "m_tutor", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"staffCode": "t100", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         assert r.status_code == 200, r.text
         data = r.json()["data"]
@@ -163,7 +162,7 @@ def test_admin_passphrase_also_opens_device_settings(
         kiosk = kiosk_token(client)
         r = client.post(
             "/elevate",
-            json={"memberId": "m_admin", "passphrase": "admin only words"},
+            json={"staffCode": "A100", "passphrase": "admin only words"},
             headers=auth(kiosk),
         )
         assert r.status_code == 200, r.text
@@ -172,7 +171,7 @@ def test_admin_passphrase_also_opens_device_settings(
         assert client.get("/cameras", headers=auth(token)).status_code == 200
         # Each person's passphrase only works for them.
         swapped = client.post(
-            "/elevate", json={"memberId": "m_admin", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"staffCode": "A100", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         assert swapped.status_code == 403
 
@@ -183,17 +182,17 @@ def test_wrong_or_unknown_staff_passphrase(ready: Harness) -> None:
     with ready.client() as client:
         kiosk = kiosk_token(client)
         wrong = client.post(
-            "/elevate", json={"memberId": "m_tutor", "passphrase": "nope nope"}, headers=auth(kiosk)
+            "/elevate", json={"staffCode": "t100", "passphrase": "nope nope"}, headers=auth(kiosk)
         )
         not_set = client.post(
-            "/elevate", json={"memberId": "m_admin", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"staffCode": "A100", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         unknown = client.post(
-            "/elevate", json={"memberId": "m_ghost", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"staffCode": "ZZ99", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         device = client.post(
             "/elevate",
-            json={"memberId": "m_tutor", "passphrase": ADMIN_PASSPHRASE},
+            json={"staffCode": "t100", "passphrase": ADMIN_PASSPHRASE},
             headers=auth(kiosk),
         )
     for r in (wrong, not_set, unknown, device):
@@ -207,14 +206,14 @@ def test_staff_passphrase_locks_out_after_repeated_failures(ready: Harness) -> N
         codes = [
             client.post(
                 "/elevate",
-                json={"memberId": "m_tutor", "passphrase": "wrong words"},
+                json={"staffCode": "t100", "passphrase": "wrong words"},
                 headers=auth(kiosk),
             ).status_code
             for _ in range(6)
         ]
         assert codes[-1] == 429
         right = client.post(
-            "/elevate", json={"memberId": "m_tutor", "passphrase": STAFF_PIN}, headers=auth(kiosk)
+            "/elevate", json={"staffCode": "t100", "passphrase": STAFF_PIN}, headers=auth(kiosk)
         )
         assert right.status_code == 429, "the right passphrase waits out the lockout too"
 
@@ -252,19 +251,6 @@ def test_recovery_token_only_reaches_recovery(ready: Harness) -> None:
             )
             r = client.post("/recovery", json={"recoveryCode": "RCVR-1234"}, headers=auth(token))
         assert r.status_code == 200
-
-
-def test_staff_list_for_offline_pin_picker(ready: Harness, staff_pin_hash: str) -> None:
-    with ready.client() as client:
-        kiosk = kiosk_token(client)
-        r = client.get("/staff", headers=auth(kiosk))
-    assert r.status_code == 200
-    assert r.json() == {
-        "data": {"staff": [{"memberId": "m_tutor", "name": "Tess Tutor", "role": "tutor"}]}
-    }
-    assert "argon2" not in r.text
-    assert staff_pin_hash not in r.text
-    assert "pinVerifier" not in r.text
 
 
 def test_enrolment_list_covers_every_roster_student(ready: Harness, tokens: dict[str, str]) -> None:
@@ -315,3 +301,9 @@ def test_enrol_fetches_a_fresh_roster_for_an_unknown_student(ready: Harness) -> 
     assert roster.called
     assert r.status_code == 404
     assert r.json()["error"]["code"] == "student_not_found"
+
+
+def test_kiosk_no_longer_lists_staff(ready: Harness) -> None:
+    with ready.client() as client:
+        r = client.get("/staff", headers=auth(kiosk_token(client)))
+    assert r.status_code == 404

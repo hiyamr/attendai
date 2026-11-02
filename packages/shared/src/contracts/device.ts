@@ -101,6 +101,8 @@ export type RosterStaff = {
 	name: string;
 	role: "owner" | "admin" | "tutor";
 	pinVerifier: string | null;
+	/** Kiosk ID the member types with their passphrase. */
+	staffCode: string | null;
 };
 
 /** How the kiosk looks. The CSS has already been checked against the allowlist on the server. */

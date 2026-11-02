@@ -1,0 +1,99 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "c5f50887-6eec-4dc5-882f-c0061fcb1c91",
+  "prevIds": [
+    "3244722f-dc93-488d-ac44-845af105b647"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "member_kiosk_pin",
+        "staff_code"
+      ],
+      "writes": [
+        "s|col|public.member_kiosk_pin.staff_code",
+        "n|col|public.member_kiosk_pin.staff_code",
+        "e|col|public.member_kiosk_pin.staff_code"
+      ],
+      "reads": [
+        "n|tbl|public.member_kiosk_pin",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "member_kiosk_pin",
+        "member_kiosk_pin_staff_code_idx"
+      ],
+      "writes": [
+        "s|idx|public.member_kiosk_pin_staff_code_idx",
+        "n|idx|public.member_kiosk_pin_staff_code_idx",
+        "e|idx|public.member_kiosk_pin_staff_code_idx",
+        "n|rel|public.member_kiosk_pin_staff_code_idx"
+      ],
+      "reads": [
+        "n|tbl|public.member_kiosk_pin",
+        "n|sch|public",
+        "n|col|public.member_kiosk_pin.organization_id",
+        "n|col|public.member_kiosk_pin.staff_code"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_kiosk_pin",
+        "name": "staff_code",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_kiosk_pin",
+        "name": "member_kiosk_pin_staff_code_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "staff_code",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

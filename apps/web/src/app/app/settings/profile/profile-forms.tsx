@@ -84,7 +84,13 @@ export function NameForm({ name, email }: { name: string; email: string }) {
 	);
 }
 
-export function KioskPassphraseForm({ hasPassphrase }: { hasPassphrase: boolean }) {
+export function KioskPassphraseForm({
+	hasPassphrase,
+	staffCode,
+}: {
+	hasPassphrase: boolean;
+	staffCode: string | null;
+}) {
 	const router = useRouter();
 	const [editing, setEditing] = useState(!hasPassphrase);
 	const [passphrase, setPassphrase] = useState("");
@@ -177,15 +183,18 @@ export function KioskPassphraseForm({ hasPassphrase }: { hasPassphrase: boolean 
 					</div>
 				</form>
 			) : (
-				<div className="flex flex-wrap items-center justify-between gap-3">
-					<p className="text-sm">You have a kiosk passphrase.</p>
-					<div className="flex gap-2">
-						<Button variant="outline" onClick={() => setEditing(true)}>
-							Change passphrase
-						</Button>
-						<Button variant="destructive-outline" onClick={() => setRemoveOpen(true)}>
-							Remove
-						</Button>
+				<div className="space-y-4">
+					{staffCode ? <KioskIdRow staffCode={staffCode} /> : null}
+					<div className="flex flex-wrap items-center justify-between gap-3">
+						<p className="text-sm">You have a kiosk passphrase.</p>
+						<div className="flex gap-2">
+							<Button variant="outline" onClick={() => setEditing(true)}>
+								Change passphrase
+							</Button>
+							<Button variant="destructive-outline" onClick={() => setRemoveOpen(true)}>
+								Remove
+							</Button>
+						</div>
 					</div>
 				</div>
 			)}
@@ -204,5 +213,75 @@ export function KioskPassphraseForm({ hasPassphrase }: { hasPassphrase: boolean 
 				}}
 			/>
 		</Panel>
+	);
+}
+
+/** The ID a staff member types at the kiosk with their passphrase. They can change it. */
+function KioskIdRow({ staffCode }: { staffCode: string }) {
+	const router = useRouter();
+	const [editing, setEditing] = useState(false);
+	const [value, setValue] = useState(staffCode);
+	const [error, setError] = useState<string | null>(null);
+	const [pending, setPending] = useState(false);
+	if (!editing) {
+		return (
+			<div className="flex flex-wrap items-center justify-between gap-3 rounded-md border px-3 py-2.5">
+				<p className="text-sm">
+					Your kiosk ID is <span className="tabular font-mono text-base font-semibold">{staffCode}</span>.
+					Type it with your passphrase to open the staff tools.
+				</p>
+				<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+					Change ID
+				</Button>
+			</div>
+		);
+	}
+	return (
+		<form
+			className="space-y-3 rounded-md border px-3 py-3"
+			noValidate
+			onSubmit={async (event) => {
+				event.preventDefault();
+				setPending(true);
+				setError(null);
+				try {
+					await api("/me/kiosk-passphrase", { method: "PATCH", json: { staffCode: value } });
+					toast.success("Kiosk ID changed");
+					setEditing(false);
+					router.refresh();
+				} catch (caught) {
+					setError(errorMessage(caught));
+				} finally {
+					setPending(false);
+				}
+			}}
+		>
+			<TextField
+				label="Kiosk ID"
+				value={value}
+				maxLength={12}
+				onChange={(e) => setValue(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+				error={error ?? undefined}
+				hint="4 to 12 letters or numbers. It has to be unique in your organisation."
+			/>
+			<div className="flex gap-2">
+				<Button type="submit" size="sm" disabled={pending || value.length < 4}>
+					{pending ? <Spinner /> : null}
+					Save ID
+				</Button>
+				<Button
+					type="button"
+					size="sm"
+					variant="ghost"
+					onClick={() => {
+						setEditing(false);
+						setValue(staffCode);
+						setError(null);
+					}}
+				>
+					Cancel
+				</Button>
+			</div>
+		</form>
 	);
 }

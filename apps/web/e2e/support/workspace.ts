@@ -37,7 +37,9 @@ export async function createWorkspace(request: APIRequestContext, baseUrl: strin
 	await api("PATCH", "/organisation/settings", { timezone: "Europe/London" });
 	// The owner's own kiosk passphrase, for the staff tools. It reaches the device in the roster.
 	const staffPassphrase = "erin opens the staff tools";
-	await api("PUT", "/me/kiosk-passphrase", { passphrase: staffPassphrase });
+	const { staffCode } = await api<{ staffCode: string }>("PUT", "/me/kiosk-passphrase", {
+		passphrase: staffPassphrase,
+	});
 	const group = await api<{ id: string }>("POST", "/groups", { name: "Evening Maths", colour: "moss" });
 	const students = [];
 	for (const [givenName, familyName, code, pin] of [
@@ -76,5 +78,5 @@ export async function createWorkspace(request: APIRequestContext, baseUrl: strin
 		durationMinutes: 90,
 	});
 	const pairing = await api<{ code: string }>("POST", "/devices/pairing-codes", { groupIds: [group.id] });
-	return { api, group, students, session, pairingCode: pairing.code, staffPassphrase };
+	return { api, group, students, session, pairingCode: pairing.code, staffPassphrase, staffCode };
 }

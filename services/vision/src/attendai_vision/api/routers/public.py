@@ -155,18 +155,18 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
     info = runtime.device.load()
     if not info.paired or info.revoked or info.organization_id is None:
         raise ApiError(409, "not_paired", "This device is not paired.")
-    assert body.memberId is not None
+    assert body.staffCode is not None
     assert body.passphrase is not None
-    key = f"staff:{runtime.roster.code_lookup(body.memberId)}"
+    key = f"staff:{runtime.roster.code_lookup(body.staffCode)}"
     retry = runtime.lockouts.retry_after(key)
     if retry is not None:
         raise _locked(retry)
-    staff = runtime.roster.staff(body.memberId)
+    staff = runtime.roster.staff_by_code(body.staffCode)
     if staff is None or not staff.pin_verifier:
         # They may have set or changed their passphrase moments ago: fetch the roster once.
         with contextlib.suppress(Exception):
             await runtime.sync.pull_roster(force=True)
-        staff = runtime.roster.staff(body.memberId)
+        staff = runtime.roster.staff_by_code(body.staffCode)
     verifier = staff.pin_verifier if staff is not None else None
     if staff is None or not verify_secret(verifier, body.passphrase):
         locked_for = runtime.lockouts.record_failure(key)
@@ -174,7 +174,7 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
             runtime.audit.record("kiosk_locked", None, {"reason": "staff_passphrase_failures"})
         if locked_for is not None:
             raise _locked(locked_for)
-        raise ApiError(403, "invalid_passphrase", "That passphrase is not correct.")
+        raise ApiError(403, "invalid_passphrase", "That kiosk ID and passphrase don't match.")
     runtime.lockouts.record_success(key)
     granted = ROLE_SCOPES.get(staff.role, frozenset({STAFF}))
     scopes = frozenset({KIOSK, *granted})

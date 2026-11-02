@@ -39,6 +39,7 @@ class StaffRecord:
     role: str
     name: str = field(repr=False)
     pin_verifier: str | None = field(repr=False)
+    staff_code: str | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -140,7 +141,11 @@ class RosterService:
                     )
                 )
             for staff in payload.staff:
-                secret = {"name": staff.name, "pinVerifier": staff.pinVerifier}
+                secret = {
+                    "name": staff.name,
+                    "pinVerifier": staff.pinVerifier,
+                    "staffCode": staff.staffCode,
+                }
                 nonce, ct = self._cipher.encrypt(
                     json.dumps(secret).encode("utf-8"), _staff_aad(staff.memberId)
                 )
@@ -200,12 +205,28 @@ class RosterService:
         data = json.loads(
             self._cipher.decrypt(row.nonce, row.ciphertext, _staff_aad(row.member_id))
         )
-        return StaffRecord(row.member_id, row.role, data["name"], data.get("pinVerifier"))
+        return StaffRecord(
+            row.member_id,
+            row.role,
+            data["name"],
+            data.get("pinVerifier"),
+            data.get("staffCode"),
+        )
 
     def staff(self, member_id: str) -> StaffRecord | None:
         with self._db.session() as s:
             row = s.get(RosterStaff, member_id)
             return self._decode_staff(row) if row is not None else None
+
+    def staff_by_code(self, code: str) -> StaffRecord | None:
+        """Staff member with this kiosk ID. Codes are compared without case or spaces."""
+        wanted = normalise_code(code)
+        if not wanted:
+            return None
+        for member in self.all_staff():
+            if member.staff_code and normalise_code(member.staff_code) == wanted:
+                return member
+        return None
 
     def all_staff(self) -> list[StaffRecord]:
         with self._db.session() as s:

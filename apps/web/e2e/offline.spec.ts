@@ -158,11 +158,11 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 	// doesn't open them.
 	await page.getByRole("button", { name: "Staff" }).click();
 	await expect(page.getByRole("heading", { name: "Staff only" })).toBeVisible();
-	await page.getByLabel("Your name").selectOption({ label: "Erin Owner" });
-	await page.getByLabel("Your kiosk passphrase").fill("correct horse battery");
+	await page.getByLabel("Kiosk ID").fill(workspace.staffCode);
+	await page.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
 	await page.getByRole("button", { name: "Open staff tools" }).click();
-	await expect(page.getByText("That passphrase is not correct.")).toBeVisible();
-	await page.getByLabel("Your kiosk passphrase").fill(workspace.staffPassphrase);
+	await expect(page.getByText("That kiosk ID and passphrase don't match.")).toBeVisible();
+	await page.getByLabel("Passphrase", { exact: true }).fill(workspace.staffPassphrase);
 	await page.getByRole("button", { name: "Open staff tools" }).click();
 	await expect(page.getByText("Signed in as Erin Owner.")).toBeVisible();
 	await expect(page.getByRole("button", { name: /Face enrolment/ })).toBeVisible();
