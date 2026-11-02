@@ -606,8 +606,10 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						<p className="text-muted-foreground text-xs">{s?.deviceName}</p>
 					</div>
 				</div>
-				<Clock timezone={tz} />
-				<StatusBar status={s ?? null} />
+				<div className="ml-auto flex items-center gap-3">
+					<Clock timezone={tz} />
+					<StatusBar status={s ?? null} />
+				</div>
 			</header>
 
 			<main className="kiosk-main flex min-h-0 flex-1 flex-col items-center justify-center-safe gap-[clamp(1rem,3vh,2rem)] overflow-y-auto px-[clamp(1rem,4vw,3rem)] py-[clamp(1rem,3vh,2rem)]">
@@ -799,7 +801,7 @@ function Clock({ timezone }: { timezone: string }) {
 }
 
 function StatusBar({ status }: { status: KioskStatus | null }) {
-	if (!status) return <div className="ml-auto" />;
+	if (!status) return null;
 	const cameraOk = status.camera.status === "ready" || status.camera.status === "in_use";
 	const showCamera = status.features.face || status.camera.status !== "not_configured";
 	const pending = status.pendingCount;
@@ -826,7 +828,7 @@ function StatusBar({ status }: { status: KioskStatus | null }) {
 			: []),
 	];
 	return (
-		<ul className="kiosk-protected ml-auto flex items-center gap-3" aria-label="Device status">
+		<ul className="kiosk-protected flex items-center gap-3" aria-label="Device status">
 			{items.map(({ key, ok, icon: Icon, label }) => (
 				<li
 					key={key}
