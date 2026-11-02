@@ -29,7 +29,8 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
 	return (
 		<html lang="en-GB" suppressHydrationWarning className={fontVariables}>
-			<body>
+			{/* Browser extensions often add attributes to <body> before React loads; they are harmless. */}
+			<body suppressHydrationWarning>
 				<PwaRegistration />
 				<Providers>{children}</Providers>
 			</body>
