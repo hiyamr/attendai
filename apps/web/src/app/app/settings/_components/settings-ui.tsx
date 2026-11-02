@@ -46,7 +46,7 @@ export function Panel({
 					{description ? <p className="text-muted-foreground text-sm">{description}</p> : null}
 				</div>
 			) : null}
-			<div className="px-4 py-4">{children}</div>
+			<div className="@container px-4 py-4">{children}</div>
 			{footer ? (
 				<div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-3">{footer}</div>
 			) : null}

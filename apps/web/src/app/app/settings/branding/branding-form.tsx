@@ -6,6 +6,7 @@ import {
 	type BrandFontId,
 	type BrandRadius,
 	contrast,
+	EMPTY_THEME,
 	isHex,
 	readableOn,
 	type Theme,
@@ -18,11 +19,12 @@ import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
 import { cn } from "@attendai/ui/lib/utils";
-import { ImageUp, Trash2 } from "lucide-react";
+import { ImageUp, RotateCcw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FormAlert } from "@/components/auth/form-bits";
 import { ApiError, api, errorMessage } from "@/lib/api";
 
@@ -74,6 +76,8 @@ export function BrandingForm({
 	>;
 	const message = (key: keyof Theme) => errors[key] || live[key] || null;
 	const dirty = JSON.stringify(theme) !== JSON.stringify(initial);
+	const [resetOpen, setResetOpen] = useState(false);
+	const hasBranding = Object.values(initial).some((value) => value !== null);
 
 	async function save(event: React.FormEvent) {
 		event.preventDefault();
@@ -93,16 +97,16 @@ export function BrandingForm({
 	}
 
 	return (
-		<form
-			onSubmit={save}
-			noValidate
-			className="grid gap-6 xl:grid-cols-[minmax(22rem,0.8fr)_minmax(0,1.2fr)] xl:items-start"
-		>
-			<div className="xl:sticky xl:top-6 xl:order-2">
+		<form onSubmit={save} noValidate className="grid gap-8">
+			<div className="w-full">
 				<BrandPreview theme={theme} organisationName={organisationName} />
 			</div>
-			<div className="min-w-0 space-y-5 xl:order-1">
-				{errors.form ? <FormAlert>{errors.form}</FormAlert> : null}
+			<div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
+				{errors.form ? (
+					<div className="lg:col-span-full">
+						<FormAlert>{errors.form}</FormAlert>
+					</div>
+				) : null}
 
 				<Panel title="Identity" description="Shown instead of AttendAI wherever your organisation appears.">
 					<div className="space-y-5">
@@ -152,7 +156,7 @@ export function BrandingForm({
 					title="Colours"
 					description="We check every colour so text stays readable. Dark mode uses lighter versions automatically."
 				>
-					<div className="grid gap-5 sm:grid-cols-2">
+					<div className="grid gap-6 @lg:grid-cols-2">
 						<ColourRow
 							label="Primary"
 							hint="Buttons, links and focus outlines."
@@ -197,7 +201,7 @@ export function BrandingForm({
 				</Panel>
 
 				<Panel title="Typography and shape">
-					<div className="grid gap-5 sm:grid-cols-3">
+					<div className="grid gap-6 @lg:grid-cols-3">
 						<SelectRow
 							label="Heading font"
 							value={theme.headingFont ?? ""}
@@ -253,7 +257,7 @@ export function BrandingForm({
 				</Panel>
 
 				{canEdit ? (
-					<div className="bg-background sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t px-1 py-3 shadow-[0_-12px_16px_-12px_rgb(0_0_0/0.25)]">
+					<div className="bg-background sticky bottom-0 z-10 -mx-1 flex flex-wrap items-center gap-2 border-t px-1 py-3 shadow-[0_-12px_16px_-12px_rgb(0_0_0/0.25)] lg:col-span-full">
 						<Button type="submit" disabled={pending || !dirty || Object.keys(live).length > 0}>
 							{pending ? <Spinner /> : null}
 							Save branding
@@ -266,6 +270,28 @@ export function BrandingForm({
 						{Object.keys(live).length > 0 ? (
 							<span className="text-destructive text-sm">Fix the highlighted fields to save.</span>
 						) : null}
+						{hasBranding ? (
+							<Button type="button" variant="ghost" className="ml-auto" onClick={() => setResetOpen(true)}>
+								<RotateCcw />
+								Reset to default
+							</Button>
+						) : null}
+						<ConfirmDialog
+							open={resetOpen}
+							onOpenChange={setResetOpen}
+							title="Reset branding to the default?"
+							description="This removes your logos, colours, fonts, app name, kiosk welcome line and kiosk CSS. AttendAI's own look comes back on the dashboard, kiosks, consent pages and emails. Kiosks update at their next sync."
+							confirmLabel="Reset branding"
+							destructive
+							onConfirm={async () => {
+								const cleared = Object.fromEntries(Object.keys(EMPTY_THEME).map((key) => [key, null]));
+								const saved = await api<Theme>("/organisation/branding", { method: "PATCH", json: cleared });
+								setTheme(saved);
+								setErrors({});
+								toast.success("Branding reset to the default.");
+								router.refresh();
+							}}
+						/>
 					</div>
 				) : null}
 			</div>
