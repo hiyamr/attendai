@@ -625,13 +625,16 @@ export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
 			);
 		if (seen) continue;
 		const studentId = typeof entry.detail.studentId === "string" ? entry.detail.studentId : null;
-		if (studentId && (entry.action === "enrolment.created" || entry.action === "enrolment.deleted")) {
+		// Kiosks report these as template_enrolled and template_deleted.
+		const enrolled = entry.action === "enrolment.created" || entry.action === "template_enrolled";
+		const removed = entry.action === "enrolment.deleted" || entry.action === "template_deleted";
+		if (studentId && (enrolled || removed)) {
 			const [owned] = await db
 				.select({ id: student.id })
 				.from(student)
 				.where(and(eq(student.organizationId, target.organizationId), eq(student.id, studentId)));
 			if (owned) {
-				if (entry.action === "enrolment.created") {
+				if (enrolled) {
 					await db
 						.insert(studentEnrolment)
 						.values({
