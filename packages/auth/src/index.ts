@@ -25,7 +25,11 @@ export type AuthDependencies = {
 	onOrganizationCreated?: (organizationId: string, userId: string) => Promise<void>;
 	resolveActiveOrganization?: (userId: string) => Promise<string | null>;
 	appName?: string;
+	/** The organisation's name and colours, so invitation emails carry its branding. */
+	organizationBrand?: (organizationId: string) => Promise<EmailBrand | null>;
 };
+
+export type EmailBrand = { name: string; band: string; bandText: string; button: string };
 
 const SEVEN_DAYS = 60 * 60 * 24 * 7;
 
@@ -102,6 +106,7 @@ export function createAuth(env: AuthConfig, database: Database, deps: AuthDepend
 				cancelPendingInvitationsOnReInvite: true,
 				sendInvitationEmail: async ({ email, organization: org, inviter, invitation, role }) => {
 					const url = `${env.BETTER_AUTH_URL}/invitations/${invitation.id}`;
+					const brand = (await deps.organizationBrand?.(org.id).catch(() => null)) ?? null;
 					await deps.sendEmail({
 						to: email,
 						subject: `${inviter.user.name} invited you to ${org.name} on ${appName}`,
@@ -113,6 +118,7 @@ export function createAuth(env: AuthConfig, database: Database, deps: AuthDepend
 							"View invitation",
 							url,
 							"The invitation expires in 7 days.",
+							brand,
 						),
 					});
 				},
@@ -134,13 +140,24 @@ function escapeHtml(value: string): string {
 	return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 }
 
-function emailHtml(heading: string, body: string, action: string, url: string, footer: string): string {
+function emailHtml(
+	heading: string,
+	body: string,
+	action: string,
+	url: string,
+	footer: string,
+	brand: EmailBrand | null = null,
+): string {
+	const header = brand
+		? `<p style="margin:-32px -32px 24px;padding:16px 32px;border-radius:8px 8px 0 0;background:${brand.band};color:${brand.bandText};font-weight:600;letter-spacing:-0.01em">${escapeHtml(brand.name)}</p>`
+		: '<p style="margin:0 0 24px;font-weight:600;letter-spacing:-0.01em">AttendAI</p>';
+	const button = brand?.button ?? "#1f5c4a";
 	return `<!doctype html><html lang="en-GB"><body style="margin:0;padding:32px;background:#f5f4f0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d2321">
 <table role="presentation" width="100%" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e3e1da;border-radius:8px"><tr><td style="padding:32px">
-<p style="margin:0 0 24px;font-weight:600;letter-spacing:-0.01em">AttendAI</p>
+${header}
 <h1 style="margin:0 0 12px;font-size:20px;line-height:1.3">${heading}</h1>
 <p style="margin:0 0 24px;line-height:1.55">${body}</p>
-<a href="${url}" style="display:inline-block;background:#1f5c4a;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:500">${action}</a>
+<a href="${url}" style="display:inline-block;background:${button};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:500">${action}</a>
 <p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#5d6460">${footer}</p>
 </td></tr></table></body></html>`;
 }

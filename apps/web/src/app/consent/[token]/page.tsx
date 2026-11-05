@@ -30,7 +30,15 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
 				<div className="flex items-center gap-3 text-sm font-semibold">
 					{theme.logo ? (
 						// biome-ignore lint/performance/noImgElement: data URL logo from the organisation theme
-						<img src={theme.logo} alt={name} className="h-10 w-auto max-w-48 object-contain dark:hidden" />
+						<img
+							src={theme.logo}
+							alt={name}
+							className={
+								theme.logoDark
+									? "h-10 w-auto max-w-48 object-contain dark:hidden"
+									: "h-10 w-auto max-w-48 object-contain"
+							}
+						/>
 					) : null}
 					{theme.logoDark ? (
 						// biome-ignore lint/performance/noImgElement: data URL logo from the organisation theme

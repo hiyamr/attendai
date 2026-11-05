@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { auditLog, device, platformAuditLog, session, user } from "@attendai/db/schema";
+import { auditLog, device, invitation, platformAuditLog, session, user } from "@attendai/db/schema";
 import { contrast, themeCss } from "@attendai/shared/branding";
 import type { RosterPayload } from "@attendai/shared/contracts/device";
 import { and, eq } from "drizzle-orm";
@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { cleanKioskCss } from "@/server/kiosk-css";
 import { adminCheckValid, issueAdminCheck, type PlatformActor } from "@/server/platform";
-import { checkLogo, updateTheme } from "@/server/services/branding";
+import { checkLogo, invitationBrand, updateTheme } from "@/server/services/branding";
 import { authenticateDevice, buildRoster } from "@/server/services/devices";
 import {
 	getOrganisationDetail,
@@ -139,6 +139,24 @@ describe("branding", () => {
 			welcome: "Welcome to Juliet",
 			css: ".kiosk-header { background: #0f2a24; }",
 		});
+	});
+});
+
+describe("invitation branding", () => {
+	it("finds the inviting organisation's theme from the invitation", async () => {
+		const id = randomUUID();
+		await db.insert(invitation).values({
+			id,
+			organizationId: a.org.organizationId,
+			email: "new.person@example.test",
+			role: "tutor",
+			expiresAt: new Date(Date.now() + 86_400_000),
+			inviterId: a.org.owner.userId,
+		});
+		const brand = await invitationBrand(id);
+		expect(brand?.organisationName).toContain("Juliet");
+		expect(brand?.theme.appName).toBe("Juliet Attendance");
+		expect(await invitationBrand(randomUUID())).toBeNull();
 	});
 });
 

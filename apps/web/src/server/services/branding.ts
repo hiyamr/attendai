@@ -1,4 +1,4 @@
-import { organizationSettings } from "@attendai/db/schema";
+import { invitation, organization, organizationSettings } from "@attendai/db/schema";
 import { BRAND_FONT_IDS, BRAND_RADII, type Theme, themeProblems } from "@attendai/shared/branding";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -157,4 +157,17 @@ export async function updateTheme(ctx: MemberContext, input: z.infer<typeof bran
 		metadata: { changed: Object.keys(input) },
 	});
 	return next;
+}
+
+/** The inviting organisation's name and theme, for the public invitation page. */
+export async function invitationBrand(
+	invitationId: string,
+): Promise<{ organisationName: string; theme: Theme } | null> {
+	const [row] = await db
+		.select({ organizationId: invitation.organizationId, name: organization.name })
+		.from(invitation)
+		.innerJoin(organization, eq(organization.id, invitation.organizationId))
+		.where(eq(invitation.id, invitationId));
+	if (!row) return null;
+	return { organisationName: row.name, theme: await getTheme(row.organizationId) };
 }

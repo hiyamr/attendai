@@ -1,6 +1,7 @@
 import { createAuth } from "@attendai/auth";
 import { createDb } from "@attendai/db";
-import { member, organizationSettings, userPreference } from "@attendai/db/schema";
+import { member, organization, organizationSettings, userPreference } from "@attendai/db/schema";
+import { isHex, readableOn } from "@attendai/shared/branding";
 import { asc, eq } from "drizzle-orm";
 
 import { ENV } from "./env.server";
@@ -19,6 +20,23 @@ export const auth = createAuth(ENV, db, {
 			.orderBy(asc(member.createdAt))
 			.limit(1);
 		return first?.organizationId ?? null;
+	},
+	organizationBrand: async (organizationId) => {
+		const [row] = await db
+			.select({
+				name: organization.name,
+				primary: organizationSettings.brandColour,
+				theme: organizationSettings.theme,
+			})
+			.from(organization)
+			.leftJoin(organizationSettings, eq(organizationSettings.organizationId, organization.id))
+			.where(eq(organization.id, organizationId));
+		if (!row) return null;
+		const theme = (row.theme ?? {}) as { sidebar?: string | null; appName?: string | null };
+		const primary = isHex(row.primary) ? row.primary : null;
+		const band = isHex(theme.sidebar) ? theme.sidebar : primary;
+		if (!band) return null;
+		return { name: theme.appName ?? row.name, band, bandText: readableOn(band), button: primary ?? band };
 	},
 	onOrganizationCreated: async (organizationId, userId) => {
 		await db.insert(organizationSettings).values({ organizationId }).onConflictDoNothing();

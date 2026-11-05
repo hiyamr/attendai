@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { getSession } from "@/server/context";
+import { invitationBrand } from "@/server/services/branding";
 
 import { AcceptInvitation } from "./accept-invitation";
 
@@ -8,13 +9,16 @@ export const metadata = { title: "Invitation" };
 
 export default async function InvitationPage({ params }: { params: Promise<{ id: string }> }) {
 	const { id } = await params;
-	const session = await getSession();
+	const [session, brand] = await Promise.all([getSession(), invitationBrand(id)]);
+	const name = brand?.theme.appName ?? brand?.organisationName ?? null;
 
 	if (!session) {
 		return (
 			<div className="space-y-6">
 				<div className="space-y-1.5">
-					<h1 className="text-2xl font-semibold tracking-[-0.025em]">You have been invited</h1>
+					<h1 className="text-2xl font-semibold tracking-[-0.025em]">
+						{name ? `You've been invited to join ${name}` : "You have been invited"}
+					</h1>
 					<p className="text-muted-foreground text-sm">
 						Sign in or create an account with the email address the invitation was sent to, then accept it.
 					</p>
