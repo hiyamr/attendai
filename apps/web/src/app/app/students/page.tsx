@@ -10,7 +10,7 @@ import { ButtonLink } from "@/components/app/button-link";
 import { GroupTag } from "@/components/app/group";
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
 import { formatDate, formatPercent, plural } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { groupOptions } from "@/server/services/groups";
 import { getSettings } from "@/server/services/organisation";
 import { listStudents, studentListSchema } from "@/server/services/students";
@@ -24,8 +24,7 @@ import { StudentRowMenu } from "./_components/row-menu";
 export const metadata: Metadata = { title: "Students" };
 
 export default async function StudentsPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("students.read");
 	const query = parseLoose(studentListSchema, firstParams(await searchParams));
 	const [list, groups, settings] = await Promise.all([
 		listStudents(ctx, query),

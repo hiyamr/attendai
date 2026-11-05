@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/app/page-header";
 import { localDateKey } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { listDevices } from "@/server/services/devices";
 import { groupOptions } from "@/server/services/groups";
 import { getSettings } from "@/server/services/organisation";
@@ -16,8 +16,7 @@ export default async function NewSessionPage({
 }: {
 	searchParams: Promise<{ group?: string }>;
 }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("sessions.write");
 	const { group } = await searchParams;
 	const [groups, devices, settings] = await Promise.all([
 		groupOptions(ctx),

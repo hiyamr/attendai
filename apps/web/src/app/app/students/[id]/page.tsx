@@ -8,7 +8,7 @@ import { GroupSwatch } from "@/components/app/group";
 import { EmptyNote, PageHeader, Section } from "@/components/app/page-header";
 import { MethodLabel, StatusPill } from "@/components/app/status";
 import { formatDate, formatDateTime, formatDayDate, formatPercent, formatTime } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { getMemberContext, requirePage } from "@/server/context";
 import { getSettings } from "@/server/services/organisation";
 import { getStudent } from "@/server/services/students";
 
@@ -36,8 +36,7 @@ export default async function StudentPage({
 	params: Promise<{ id: string }>;
 	searchParams: Promise<{ "ask-consent"?: string }>;
 }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("students.read");
 	const { id } = await params;
 	const askConsent = (await searchParams)["ask-consent"] === "1";
 	const [student, settings] = await Promise.all([

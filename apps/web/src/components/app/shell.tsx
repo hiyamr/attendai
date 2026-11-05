@@ -1,6 +1,6 @@
 "use client";
 
-import { ROLE_LABELS } from "@attendai/shared/permissions";
+import { canOpenPage, ROLE_LABELS } from "@attendai/shared/permissions";
 import { Button } from "@attendai/ui/components/button";
 import {
 	DropdownMenu,
@@ -121,6 +121,9 @@ function SidebarContents({
 	onNavigate?: () => void;
 }) {
 	const pathname = usePathname();
+	const { role } = useOrg();
+	// Only pages this role can open are listed; the rest are hidden, not greyed out.
+	const nav = NAV.filter((item) => canOpenPage(role, item.href));
 	return (
 		<div className="flex h-full flex-col">
 			<div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
@@ -140,7 +143,7 @@ function SidebarContents({
 			</div>
 			<nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-2">
 				<ul className="space-y-0.5">
-					{NAV.map((item) => {
+					{nav.map((item) => {
 						const active = item.match ? item.match(pathname) : pathname.startsWith(item.href);
 						const Icon = item.icon;
 						return (

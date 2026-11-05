@@ -1,7 +1,7 @@
 import { can, ROLE_LABELS } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { KIOSK_CSS_ALLOWED } from "@/server/kiosk-css";
 import { getTheme } from "@/server/services/branding";
 import { getOrganisation } from "@/server/services/organisation";
@@ -12,8 +12,7 @@ import { BrandingForm } from "./branding-form";
 export const metadata: Metadata = { title: "Branding" };
 
 export default async function BrandingPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("settings.manage");
 	const [theme, organisation] = await Promise.all([
 		getTheme(ctx.organizationId),
 		getOrganisation(ctx.organizationId),

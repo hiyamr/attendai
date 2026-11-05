@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { reviewQueue } from "@/server/services/attendance";
 import { getSettings } from "@/server/services/organisation";
 
@@ -13,8 +13,7 @@ import { ReviewList } from "../_components/review-list";
 export const metadata: Metadata = { title: "Review check-ins" };
 
 export default async function ReviewPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("attendance.review");
 	const allowed = can(ctx.role, "attendance.review");
 	const header = (
 		<PageHeader

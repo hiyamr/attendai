@@ -1,7 +1,7 @@
 import { can } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { getSettings } from "@/server/services/organisation";
 
 import { ReadOnlyNote, SettingsHeading } from "../_components/settings-ui";
@@ -10,8 +10,7 @@ import { AttendanceRulesForm } from "./attendance-form";
 export const metadata: Metadata = { title: "Attendance rules" };
 
 export default async function AttendanceRulesPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("settings.manage");
 	const settings = await getSettings(ctx.organizationId);
 	const canEdit = can(ctx.role, "settings.manage");
 

@@ -15,7 +15,9 @@ import { dashboard, report } from "@/server/services/analytics";
 import { markAttendance } from "@/server/services/attendance";
 import { createPairingCode, ingestEvents, revokeDevice } from "@/server/services/devices";
 import { createGroup } from "@/server/services/groups";
+import { createOneTimeSession } from "@/server/services/sessions";
 import { summary } from "@/server/services/stats";
+import { createStudent } from "@/server/services/students";
 import { db } from "@/services";
 
 import {
@@ -36,6 +38,23 @@ beforeAll(async () => {
 });
 
 describe("role permissions", () => {
+	it("stops tutors adding students or sessions", async () => {
+		await expectCode(
+			createStudent(a.org.tutor, { givenName: "Blocked", familyName: "", groupIds: [a.assignedGroup.id] }),
+			"forbidden",
+		);
+		await expectCode(
+			createOneTimeSession(a.org.tutor, {
+				title: "Blocked",
+				groupId: a.assignedGroup.id,
+				date: "2030-01-07",
+				startTime: "10:00",
+				durationMinutes: 60,
+			} as never),
+			"forbidden",
+		);
+	});
+
 	it("stops tutors from managing devices", async () => {
 		const { device } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		await expectCode(revokeDevice(a.org.tutor, device.id), "forbidden");

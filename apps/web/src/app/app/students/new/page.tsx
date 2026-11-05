@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { groupOptions } from "@/server/services/groups";
 import { getSettings } from "@/server/services/organisation";
 
@@ -12,8 +12,7 @@ import { StudentForm } from "../_components/student-form";
 export const metadata: Metadata = { title: "Add student" };
 
 export default async function NewStudentPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("students.write");
 	const [groups, settings] = await Promise.all([groupOptions(ctx), getSettings(ctx.organizationId)]);
 	const allowed = can(ctx.role, "students.write");
 	const tutorWithoutGroups = ctx.role === "tutor" && groups.length === 0;

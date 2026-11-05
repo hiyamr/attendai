@@ -8,7 +8,7 @@ import Link from "next/link";
 import { ButtonLink } from "@/components/app/button-link";
 
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { attendanceHistory, historySchema } from "@/server/services/attendance";
 import { groupOptions } from "@/server/services/groups";
 import { getSettings } from "@/server/services/organisation";
@@ -30,8 +30,7 @@ export const metadata: Metadata = { title: "Attendance" };
 const FILTER_KEYS = ["q", "groupId", "status", "method", "from", "to"];
 
 export default async function AttendancePage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("sessions.read");
 	const raw = firstParams(await searchParams);
 	const settings = await getSettings(ctx.organizationId);
 	const tz = settings.timezone;

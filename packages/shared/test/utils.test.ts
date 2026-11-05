@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { csvRecords, parseCsv, toCsv } from "../src/csv";
-import { can } from "../src/permissions";
+import { can, canOpenPage } from "../src/permissions";
 import { validateKioskPassphrase, validatePin } from "../src/pin";
 
 describe("csv", () => {
@@ -52,5 +52,19 @@ describe("validateKioskPassphrase", () => {
 		expect(validateKioskPassphrase("aaaaaaaaaa")).toMatch(/repeating/);
 		expect(validateKioskPassphrase("Password")).toMatch(/too easy/);
 		expect(validateKioskPassphrase("x".repeat(129) + "y")).toMatch(/128/);
+	});
+});
+
+describe("canOpenPage", () => {
+	it("hides admin pages from tutors and allows their own pages", () => {
+		expect(canOpenPage("tutor", "/app/sessions")).toBe(true);
+		expect(canOpenPage("tutor", "/app/sessions/abc")).toBe(true);
+		expect(canOpenPage("tutor", "/app/sessions/new")).toBe(false);
+		expect(canOpenPage("tutor", "/app/students/new")).toBe(false);
+		expect(canOpenPage("tutor", "/app/devices")).toBe(false);
+		expect(canOpenPage("tutor", "/app/settings/branding")).toBe(false);
+		expect(canOpenPage("tutor", "/app/settings/profile")).toBe(true);
+		expect(canOpenPage("admin", "/app/settings/branding")).toBe(true);
+		expect(canOpenPage("admin", "/app/devices")).toBe(true);
 	});
 });

@@ -2,7 +2,7 @@ import { can } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
 import { ENV } from "@/env.server";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { emailDelivery } from "@/server/email";
 import { groupOptions } from "@/server/services/groups";
 import { listInvitations, listMembers } from "@/server/services/organisation";
@@ -13,8 +13,7 @@ import { MembersView } from "./members-view";
 export const metadata: Metadata = { title: "Members" };
 
 export default async function MembersPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("members.manage");
 	const canManage = can(ctx.role, "members.manage");
 	const [members, invitations, groups] = await Promise.all([
 		listMembers(ctx),

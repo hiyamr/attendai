@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 
 import { PageHeader } from "@/components/app/page-header";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { groupOptions } from "@/server/services/groups";
 import { getStudent } from "@/server/services/students";
 
@@ -11,8 +11,7 @@ import { StudentForm } from "../../_components/student-form";
 export const metadata: Metadata = { title: "Edit student" };
 
 export default async function EditStudentPage({ params }: { params: Promise<{ id: string }> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("students.write");
 	const { id } = await params;
 	const [student, groups] = await Promise.all([loadOr404(getStudent(ctx, id)), groupOptions(ctx)]);
 

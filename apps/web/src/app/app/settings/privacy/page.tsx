@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { getSettings, privacyOverview } from "@/server/services/organisation";
 
 import { InfoNote, Panel, SettingsHeading } from "../_components/settings-ui";
@@ -37,8 +37,7 @@ const STORED: { where: string; items: string[] }[] = [
 ];
 
 export default async function PrivacyPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("settings.manage");
 	const [overview, settings] = await Promise.all([privacyOverview(ctx), getSettings(ctx.organizationId)]);
 
 	return (

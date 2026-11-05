@@ -1,7 +1,7 @@
 import { can, ROLE_LABELS } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { getOrganisation, getSettings, listMemberships } from "@/server/services/organisation";
 
 import { ReadOnlyNote, SettingsHeading } from "../_components/settings-ui";
@@ -10,8 +10,7 @@ import { DeleteOrganisation, OrganisationForm } from "./organisation-form";
 export const metadata: Metadata = { title: "Organisation" };
 
 export default async function OrganisationPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("organisation.update");
 	const [organisation, settings, memberships] = await Promise.all([
 		getOrganisation(ctx.organizationId),
 		getSettings(ctx.organizationId),

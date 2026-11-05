@@ -3,7 +3,7 @@ import { buttonVariants } from "@attendai/ui/components/button";
 import { Download } from "lucide-react";
 import type { Metadata } from "next";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 
 import { InfoNote, Panel, SettingsHeading } from "../_components/settings-ui";
 import { AuditLog } from "./audit-log";
@@ -36,8 +36,7 @@ const EXPORTS = [
 ] as const;
 
 export default async function ExportsPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("data.export");
 
 	if (!can(ctx.role, "data.export")) {
 		return (

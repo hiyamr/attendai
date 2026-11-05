@@ -8,7 +8,7 @@ import Link from "next/link";
 import { GroupSwatch } from "@/components/app/group";
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
 import { formatDayDate, formatPercent, formatTime } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { listGroups } from "@/server/services/groups";
 import { getSettings, listMembers } from "@/server/services/organisation";
 
@@ -19,8 +19,7 @@ import { GroupFormDialog } from "./_components/group-form-dialog";
 export const metadata: Metadata = { title: "Groups" };
 
 export default async function GroupsPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("groups.read");
 	const archived = firstParams(await searchParams).archived === "true";
 	const canWrite = can(ctx.role, "groups.write");
 	const [groups, settings, members] = await Promise.all([

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 import { AutoRefresh } from "@/components/app/auto-refresh";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { AppError } from "@/server/http";
 import { listDevices } from "@/server/services/devices";
 import { getSettings } from "@/server/services/organisation";
@@ -13,8 +13,7 @@ import { SessionView } from "./session-view";
 export const metadata: Metadata = { title: "Session" };
 
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("sessions.read");
 	const { id } = await params;
 	let session: Awaited<ReturnType<typeof getSessionDetail>>;
 	try {

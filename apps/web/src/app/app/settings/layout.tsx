@@ -1,4 +1,4 @@
-import { can } from "@attendai/shared/permissions";
+import { canOpenPage } from "@attendai/shared/permissions";
 
 import { PageHeader } from "@/components/app/page-header";
 import { getMemberContext } from "@/server/context";
@@ -9,7 +9,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
 	const ctx = await getMemberContext();
 	if (!ctx) return null;
 
-	const items: SettingsNavItem[] = [
+	const all: SettingsNavItem[] = [
 		{ href: "/app/settings/profile", label: "Profile" },
 		{ href: "/app/settings/account", label: "Account and security" },
 		{ href: "/app/settings/organisation", label: "Organisation" },
@@ -20,8 +20,10 @@ export default async function SettingsLayout({ children }: { children: React.Rea
 		{ href: "/app/settings/appearance", label: "Appearance" },
 		{ href: "/app/settings/privacy", label: "Privacy and consent" },
 		{ href: "/app/settings/retention", label: "Data retention" },
-		...(can(ctx.role, "data.export") ? [{ href: "/app/settings/exports", label: "Data export" }] : []),
+		{ href: "/app/settings/exports", label: "Data export" },
 	];
+	// Tabs a role can't open are hidden; the pages themselves also deny access.
+	const items = all.filter((item) => canOpenPage(ctx.role, item.href));
 
 	return (
 		<div>

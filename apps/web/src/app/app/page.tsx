@@ -1,3 +1,4 @@
+import { can } from "@attendai/shared/permissions";
 import { cn } from "@attendai/ui/lib/utils";
 import { AlertTriangle, CalendarPlus, MonitorSmartphone, UserPlus, Wifi, WifiOff } from "lucide-react";
 import type { Metadata } from "next";
@@ -66,14 +67,18 @@ export default async function DashboardPage() {
 					</h1>
 				</div>
 				<div className="flex flex-wrap gap-2">
-					<ButtonLink href="/app/students/new" variant="outline">
-						<UserPlus />
-						Add student
-					</ButtonLink>
-					<ButtonLink href="/app/sessions/new" variant="outline">
-						<CalendarPlus />
-						New session
-					</ButtonLink>
+					{can(ctx.role, "students.write") ? (
+						<ButtonLink href="/app/students/new" variant="outline">
+							<UserPlus />
+							Add student
+						</ButtonLink>
+					) : null}
+					{can(ctx.role, "sessions.write") ? (
+						<ButtonLink href="/app/sessions/new" variant="outline">
+							<CalendarPlus />
+							New session
+						</ButtonLink>
+					) : null}
 					<ButtonLink href="/kiosk">
 						<MonitorSmartphone />
 						Open kiosk

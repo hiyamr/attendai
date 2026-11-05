@@ -8,6 +8,7 @@ import {
 } from "@attendai/shared/permissions";
 import { and, eq } from "drizzle-orm";
 import { headers } from "next/headers";
+import { forbidden as denyPage } from "next/navigation";
 import { cache } from "react";
 
 import { auth, db } from "@/services";
@@ -71,6 +72,16 @@ export async function requireMember(permission?: Permission): Promise<MemberCont
 		throw new AppError("organisation_suspended", "This organisation is suspended. Contact AttendAI support.");
 	}
 	if (permission && !can(context.role, permission)) throw forbidden();
+	return context;
+}
+
+/**
+ * For pages: the member's context, or the Access denied page if their role can't open it.
+ * The layout has already handled signed-out users and members without an organisation.
+ */
+export async function requirePage(permission: Permission): Promise<MemberContext> {
+	const context = await getMemberContext();
+	if (!context || !can(context.role, permission)) denyPage();
 	return context;
 }
 

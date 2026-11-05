@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { groupOptions } from "@/server/services/groups";
 
 import { ImportForm } from "./import-form";
@@ -11,8 +11,7 @@ import { ImportForm } from "./import-form";
 export const metadata: Metadata = { title: "Import students" };
 
 export default async function ImportStudentsPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("students.import");
 	const allowed = can(ctx.role, "students.import");
 	const groups = allowed ? await groupOptions(ctx) : [];
 

@@ -1,3 +1,4 @@
+import { can } from "@attendai/shared/permissions";
 import { cn } from "@attendai/ui/lib/utils";
 import { CalendarPlus, ChevronLeft, ChevronRight } from "lucide-react";
 import type { Metadata } from "next";
@@ -8,7 +9,7 @@ import { ButtonLink } from "@/components/app/button-link";
 import { GroupSwatch } from "@/components/app/group";
 import { EmptyNote, PageHeader } from "@/components/app/page-header";
 import { formatDayDate, formatTime, formatTimeRange, localDateKey } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { groupOptions } from "@/server/services/groups";
 import { getSettings } from "@/server/services/organisation";
 import { listSessions } from "@/server/services/sessions";
@@ -44,8 +45,7 @@ export default async function SessionsPage({
 }: {
 	searchParams: Promise<{ week?: string; view?: string; group?: string }>;
 }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("sessions.read");
 	const params = await searchParams;
 	const settings = await getSettings(ctx.organizationId);
 	const tz = settings.timezone;
@@ -79,10 +79,12 @@ export default async function SessionsPage({
 				title="Sessions"
 				description="One-off and recurring sessions. Start a session to take the register, or let the kiosk start it with the first check-in."
 				actions={
-					<ButtonLink href="/app/sessions/new">
-						<CalendarPlus />
-						New session
-					</ButtonLink>
+					can(ctx.role, "sessions.write") ? (
+						<ButtonLink href="/app/sessions/new">
+							<CalendarPlus />
+							New session
+						</ButtonLink>
+					) : null
 				}
 			/>
 			<div className="mb-4 flex flex-wrap items-center gap-2">
@@ -135,9 +137,11 @@ export default async function SessionsPage({
 					<EmptyNote
 						title="No sessions this week"
 						action={
-							<ButtonLink href="/app/sessions/new" size="sm" variant="outline">
-								Schedule a session
-							</ButtonLink>
+							can(ctx.role, "sessions.write") ? (
+								<ButtonLink href="/app/sessions/new" size="sm" variant="outline">
+									Schedule a session
+								</ButtonLink>
+							) : null
 						}
 					/>
 				</div>

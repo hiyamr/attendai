@@ -1,7 +1,7 @@
 import { can } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { listDevices } from "@/server/services/devices";
 import { groupOptions } from "@/server/services/groups";
 import { getSettings } from "@/server/services/organisation";
@@ -11,8 +11,7 @@ import { DevicesView } from "./devices-view";
 export const metadata: Metadata = { title: "Devices" };
 
 export default async function DevicesPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("devices.read");
 	const [devices, groups, settings] = await Promise.all([
 		listDevices(ctx),
 		groupOptions(ctx),

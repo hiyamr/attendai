@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
 		// socket. Here each stream made Turbopack rebuild and order a full reload, so every page
 		// reloaded itself as soon as it connected, forever.
 		reactDebugChannel: false,
+		// forbidden() renders the Access denied page for pages a role can't open.
+		authInterrupts: true,
 	},
 };
 

@@ -1,7 +1,7 @@
 import { can } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { getSettings } from "@/server/services/organisation";
 
 import { ReadOnlyNote, SettingsHeading } from "../_components/settings-ui";
@@ -10,8 +10,7 @@ import { RetentionForm } from "./retention-form";
 export const metadata: Metadata = { title: "Data retention" };
 
 export default async function RetentionPage() {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("retention.manage");
 	const settings = await getSettings(ctx.organizationId);
 	const canEdit = can(ctx.role, "retention.manage");
 

@@ -10,7 +10,7 @@ import { AttendanceTrendChart, WeekdayChart } from "@/components/app/charts";
 import { GroupSwatch, groupVar } from "@/components/app/group";
 import { EmptyNote, PageHeader, Section } from "@/components/app/page-header";
 import { formatPercent, localDateKey } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { requirePage } from "@/server/context";
 import { AppError } from "@/server/http";
 import { report } from "@/server/services/analytics";
 import { groupOptions } from "@/server/services/groups";
@@ -34,8 +34,7 @@ function longDate(date: string) {
 }
 
 export default async function ReportsPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("reports.read");
 	const raw = firstParams(await searchParams);
 	const [settings, groups] = await Promise.all([getSettings(ctx.organizationId), groupOptions(ctx)]);
 	const tz = settings.timezone;

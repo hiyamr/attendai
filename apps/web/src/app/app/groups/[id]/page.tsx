@@ -9,7 +9,7 @@ import { GroupSwatch } from "@/components/app/group";
 import { EmptyNote, PageHeader, Section } from "@/components/app/page-header";
 import { PlannerBlock } from "@/components/app/planner-block";
 import { formatDate, formatDayDate, formatPercent, formatTimeRange } from "@/lib/format";
-import { getMemberContext } from "@/server/context";
+import { getMemberContext, requirePage } from "@/server/context";
 import { getGroup } from "@/server/services/groups";
 import { getSettings, listMembers } from "@/server/services/organisation";
 
@@ -52,8 +52,7 @@ function formatDuration(minutes: number) {
 }
 
 export default async function GroupPage({ params }: { params: Promise<{ id: string }> }) {
-	const ctx = await getMemberContext();
-	if (!ctx) return null;
+	const ctx = await requirePage("groups.read");
 	const { id } = await params;
 	const canWrite = can(ctx.role, "groups.write");
 	const canEditMembers = can(ctx.role, "students.write");
