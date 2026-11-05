@@ -273,7 +273,9 @@ export function themeCss(theme: Partial<Theme>, scope = ":root"): string {
 		const fg = readableOn(theme.sidebar);
 		const onDark = fg === "#ffffff";
 		// Primary-coloured details inside the sidebar use the accent if it stands out, otherwise the text colour.
-		const areaPrimary = isHex(theme.accent) && contrast(theme.accent, theme.sidebar) >= 3 ? theme.accent : fg;
+		// 4.5:1 because it's also used for small text, such as the initials badge.
+		const areaPrimary =
+			isHex(theme.accent) && contrast(theme.accent, theme.sidebar) >= 4.5 ? theme.accent : fg;
 		const sidebar = [
 			`--sidebar: ${theme.sidebar}`,
 			`--sidebar-foreground: ${fg}`,
@@ -294,7 +296,8 @@ export function themeCss(theme: Partial<Theme>, scope = ":root"): string {
 			`--border: color-mix(in oklch, ${theme.sidebar} 78%, ${fg})`,
 			`--border-strong: color-mix(in oklch, ${theme.sidebar} 66%, ${fg})`,
 			`--primary: ${areaPrimary}`,
-			`--primary-soft: color-mix(in oklch, ${theme.sidebar} 76%, ${fg})`,
+			// Soft badges sit darker than a dark sidebar (lighter than a light one) so their text keeps its contrast.
+			`--primary-soft: color-mix(in oklch, ${theme.sidebar} 80%, ${onDark ? "black" : "white"})`,
 			// Inherited text was resolved further up the page, so set the colours here too.
 			`color: ${fg}`,
 			`background-color: ${theme.sidebar}`,
