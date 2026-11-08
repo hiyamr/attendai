@@ -7,6 +7,7 @@ import {
 	deviceGroup,
 	devicePairingCode,
 	deviceRecoveryCode,
+	faceKeyWrap,
 	group,
 	groupTutor,
 	member,
@@ -52,6 +53,7 @@ import {
 import { AppError, badRequest, conflict, forbidden, notFound } from "../http";
 import { applyEvent } from "./attendance";
 import { themeFromSettings } from "./branding";
+import { keyFingerprint, recordSharingKey, rosterFaceSharing, sharingActive } from "./face-sharing";
 import { notifyAdmins } from "./notifications";
 import { getSettings } from "./organisation";
 import { ensureMaterialised } from "./sessions";
@@ -310,6 +312,7 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 					givenName: student.givenName,
 					familyName: student.familyName,
 					biometricConsent: student.biometricConsent,
+					consentCoversSharing: student.consentCoversSharing,
 					consentUpdatedAt: student.consentUpdatedAt,
 					verifier: studentPin.offlineVerifier,
 					pinVersion: studentPin.version,
@@ -398,9 +401,12 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 			biometricConsent: s.biometricConsent && settings.biometricEnabled,
 			consentChangedAt: s.consentUpdatedAt?.toISOString() ?? null,
 			pin: s.verifier && settings.checkInPin ? { verifier: s.verifier, version: s.pinVersion ?? 1 } : null,
+			shareFace:
+				s.biometricConsent && s.consentCoversSharing && settings.biometricEnabled && sharingActive(settings),
 		})),
 		staff,
 		revokedGrantIds: revoked.map((r) => r.id),
+		faceSharing: await rosterFaceSharing(target, settings, studentIds),
 	};
 	const version = sha256(canonicalJson(content));
 	const payload: RosterPayload = {
@@ -681,7 +687,9 @@ export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
 		issuedAt: grant.issuedAt.toISOString(),
 		expiresAt: grant.expiresAt.toISOString(),
 	};
-	const roster = await buildRoster(target);
+	await recordSharingKey(target, input.sharingPublicKey);
+	const [current] = await db.select().from(device).where(eq(device.id, target.id));
+	const roster = await buildRoster(current ?? target);
 	return {
 		serverTime: now.toISOString(),
 		rosterVersion: roster.version,
@@ -714,8 +722,9 @@ export async function listDevices(ctx: MemberContext) {
 				.innerJoin(group, eq(group.id, deviceGroup.groupId))
 				.where(eq(deviceGroup.organizationId, ctx.organizationId))
 		: [];
-	return rows.map(({ credentialHash: _hidden, ...row }) => ({
+	return rows.map(({ credentialHash: _hidden, sharingPublicKey, ...row }) => ({
 		...row,
+		sharingFingerprint: sharingPublicKey ? keyFingerprint(sharingPublicKey) : null,
 		online:
 			row.status === "active" &&
 			row.lastSeenAt !== null &&
@@ -798,8 +807,15 @@ export async function revokeDevice(ctx: MemberContext, deviceId: string) {
 	await db.transaction(async (tx) => {
 		await tx
 			.update(device)
-			.set({ status: "revoked", revokedAt: now, revokedBy: ctx.userId })
+			.set({
+				status: "revoked",
+				revokedAt: now,
+				revokedBy: ctx.userId,
+				sharingApprovedAt: null,
+				sharingApprovedBy: null,
+			})
 			.where(eq(device.id, deviceId));
+		await tx.delete(faceKeyWrap).where(eq(faceKeyWrap.deviceId, deviceId));
 		await tx
 			.update(deviceGrant)
 			.set({ revokedAt: now })

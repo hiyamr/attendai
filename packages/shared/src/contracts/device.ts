@@ -41,6 +41,17 @@ export type EventResult = z.infer<typeof eventResultSchema>;
 
 export const CAMERA_STATUSES = ["ready", "in_use", "unavailable", "not_configured"] as const;
 
+/** A raw 32-byte X25519 public key or ephemeral key, base64 encoded. */
+const x25519Key = z.string().regex(/^[A-Za-z0-9+/]{43}=$/, "Expected a base64 X25519 key");
+const base64 = (max: number) =>
+	z
+		.string()
+		.min(4)
+		.max(max)
+		.regex(/^[A-Za-z0-9+/]+={0,2}$/, "Expected base64");
+const id = z.string().min(1).max(64);
+const sealedKey = z.object({ deviceId: id, ephemeral: x25519Key, sealed: base64(200) });
+
 export const heartbeatSchema = z.object({
 	softwareVersion: z.string().max(40),
 	platform: z.string().max(40),
@@ -52,6 +63,8 @@ export const heartbeatSchema = z.object({
 		name: z.string().max(120).nullable(),
 	}),
 	clockTrusted: z.boolean(),
+	/** Public key for receiving shared face templates. The private key stays on the kiosk. */
+	sharingPublicKey: x25519Key.nullable().default(null),
 	audit: z
 		.array(
 			z.object({
@@ -66,6 +79,29 @@ export const heartbeatSchema = z.object({
 		.default([]),
 });
 export type Heartbeat = z.infer<typeof heartbeatSchema>;
+
+/**
+ * A student's templates encrypted on the kiosk under a fresh key, with that key sealed to each
+ * approved kiosk. The server stores both as they are and can't read either.
+ */
+export const faceTemplateUploadSchema = z.object({
+	studentId: id,
+	version: z.uuid(),
+	nonce: base64(32),
+	ciphertext: base64(200_000),
+	wraps: z.array(sealedKey).min(1).max(500),
+});
+export type FaceTemplateUpload = z.infer<typeof faceTemplateUploadSchema>;
+
+/** Keys sealed for kiosks approved after the student was enrolled. */
+export const faceWrapsSchema = z.object({
+	wraps: z
+		.array(sealedKey.extend({ studentId: id, version: z.uuid() }))
+		.min(1)
+		.max(500),
+});
+
+export const faceTemplateDeleteSchema = z.object({ studentId: id });
 
 export const recoverySchema = z.object({
 	deviceId: z.string().min(1).max(64),
@@ -94,6 +130,28 @@ export type RosterStudent = {
 	biometricConsent: boolean;
 	consentChangedAt: string | null;
 	pin: { verifier: string; version: number } | null;
+	/** Their consent covers sharing, so this kiosk may share their templates when it enrols them. */
+	shareFace: boolean;
+};
+
+/** Encrypted face templates for this kiosk's students, each with the key sealed to this kiosk. */
+export type RosterFaceTemplate = {
+	studentId: string;
+	version: string;
+	nonce: string;
+	ciphertext: string;
+	ephemeral: string;
+	sealed: string;
+};
+
+export type RosterFaceSharing = {
+	/** The organisation shares templates and has approved this kiosk. */
+	enabled: boolean;
+	/** Approved kiosks to seal each new template key to, this one included. */
+	recipients: { deviceId: string; publicKey: string }[];
+	templates: RosterFaceTemplate[];
+	/** Kiosks approved later that still need a key this kiosk holds. */
+	wrapRequests: { studentId: string; version: string; deviceId: string; publicKey: string }[];
 };
 
 export type RosterStaff = {
@@ -145,6 +203,7 @@ export type RosterPayload = {
 	students: RosterStudent[];
 	staff: RosterStaff[];
 	revokedGrantIds: string[];
+	faceSharing: RosterFaceSharing;
 };
 
 export type ElevationPayload = {
