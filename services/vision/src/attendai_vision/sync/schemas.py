@@ -86,6 +86,7 @@ class RosterStudentIn(_Model):
     biometricConsent: bool
     consentChangedAt: AwareDatetime | None = None
     pin: PinIn | None = None
+    shareFace: bool = False
 
 
 class RosterStaffIn(_Model):
@@ -94,6 +95,38 @@ class RosterStaffIn(_Model):
     role: Literal["owner", "admin", "tutor"]
     pinVerifier: str | None = None
     staffCode: str | None = Field(default=None, max_length=32)
+
+
+_X25519 = r"^[A-Za-z0-9+/]{43}=$"
+_B64 = r"^[A-Za-z0-9+/]+={0,2}$"
+
+
+class SharingRecipient(_Model):
+    deviceId: str
+    publicKey: str = Field(pattern=_X25519)
+
+
+class SharedTemplate(_Model):
+    studentId: str
+    version: str = Field(max_length=64)
+    nonce: str = Field(max_length=32, pattern=_B64)
+    ciphertext: str = Field(max_length=200_000, pattern=_B64)
+    ephemeral: str = Field(pattern=_X25519)
+    sealed: str = Field(max_length=200, pattern=_B64)
+
+
+class WrapRequest(_Model):
+    studentId: str
+    version: str = Field(max_length=64)
+    deviceId: str
+    publicKey: str = Field(pattern=_X25519)
+
+
+class RosterFaceSharing(_Model):
+    enabled: bool = False
+    recipients: list[SharingRecipient] = []
+    templates: list[SharedTemplate] = []
+    wrapRequests: list[WrapRequest] = []
 
 
 class RosterPayload(_Model):
@@ -112,6 +145,7 @@ class RosterPayload(_Model):
     students: list[RosterStudentIn]
     staff: list[RosterStaffIn]
     revokedGrantIds: list[str] = []
+    faceSharing: RosterFaceSharing = Field(default_factory=RosterFaceSharing)
 
 
 class GrantPayload(_Model):

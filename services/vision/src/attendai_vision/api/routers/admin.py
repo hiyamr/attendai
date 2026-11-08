@@ -34,6 +34,12 @@ def cameras(runtime: RuntimeDep, _token: DeviceAdminToken) -> dict[str, Any]:
     )
 
 
+@router.get("/sharing")
+def sharing(runtime: RuntimeDep, _token: DeviceAdminToken) -> dict[str, Any]:
+    """This kiosk's key fingerprint, to compare with the dashboard before approving it."""
+    return ok({**runtime.sharing.status(), "fingerprint": runtime.sharing.fingerprint()})
+
+
 @router.put("/camera")
 def select_camera(body: CameraBody, runtime: RuntimeDep, token: DeviceAdminToken) -> dict[str, Any]:
     if runtime.interactions.active:

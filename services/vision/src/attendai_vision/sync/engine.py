@@ -28,6 +28,8 @@ from attendai_vision.services.consent_freshness import ConsentFreshness
 from attendai_vision.services.device import DeviceInfo, DeviceStore
 from attendai_vision.services.events import EventQueue
 from attendai_vision.services.roster import RosterService
+from attendai_vision.services.sharing import STATE_KEY as SHARING_STATE_KEY
+from attendai_vision.services.sharing import FaceSharing
 from attendai_vision.services.templates import TemplateStore
 from attendai_vision.storage import kv
 from attendai_vision.storage.db import Database
@@ -87,6 +89,7 @@ class SyncEngine:
         camera: CameraManager,
         templates: TemplateStore,
         consent: ConsentFreshness,
+        sharing: FaceSharing,
         server_url: str,
         on_revoked: Callable[[], None] = lambda: None,
         rng: Callable[[], float] = random.random,
@@ -98,6 +101,7 @@ class SyncEngine:
         self._roster = roster
         self._templates = templates
         self._consent = consent
+        self._sharing = sharing
         self._events = events
         self._audit = audit
         self._clock_trust = clock_trust
@@ -213,6 +217,7 @@ class SyncEngine:
     async def _push_step(self, *, force: bool) -> int:
         try:
             pushed = await self.push(force=force)
+            await self.push_shared_templates()
         except DeviceRevokedError:
             self.handle_revocation()
             return 0
@@ -237,6 +242,7 @@ class SyncEngine:
             "quarantinedCount": counts["quarantined"],
             "camera": {"status": camera_status, "name": camera_name},
             "clockTrusted": self._clock_trust.status().trusted,
+            "sharingPublicKey": self._sharing.public_key(),
             "audit": audit,
         }
         sent_at = self._clock.wall()
@@ -263,6 +269,7 @@ class SyncEngine:
         if not self._consent.purge_due() or self._templates.count() == 0:
             return
         deleted = self._templates.delete_all()
+        self._sharing.clear()
         self._audit.record("templates_deleted_consent_unconfirmed", None, {"templates": deleted})
         log.warning("deleted face templates after a week without confirming consent")
 
@@ -298,6 +305,7 @@ class SyncEngine:
             return False
         payload = self.verify_roster(bundle, info)
         change = self._roster.apply(payload)
+        self._sharing.apply(payload, self._clock.wall())
         self._consent.confirm(payload.serverTime)
         # Renames in the dashboard reach the kiosk with the next roster.
         self._device.set_value(dev.ORGANIZATION_NAME, payload.organizationName)
@@ -368,6 +376,15 @@ class SyncEngine:
             if acknowledged == 0:
                 return total
 
+    async def push_shared_templates(self) -> int:
+        credential = self._credential()
+        if credential is None:
+            return 0
+        sent = await self._sharing.flush(self.client, credential)
+        if sent:
+            self._contact()
+        return sent
+
     # ---------------------------------------------------------- manual sync
 
     async def sync_now(self) -> SyncResult:
@@ -425,6 +442,7 @@ class SyncEngine:
             kv.remove(s, *dev.PAIRING_KEYS)
             self._roster.clear(s)
             s.execute(delete(BiometricTemplate))
+            kv.remove(s, SHARING_STATE_KEY)
             kv.put(s, dev.DEVICE_ID, response.deviceId)
             kv.put(s, dev.ORGANIZATION_ID, response.organizationId)
             kv.put(s, dev.ORGANIZATION_NAME, response.organizationName)
@@ -433,6 +451,7 @@ class SyncEngine:
             kv.put(s, dev.ADMIN_HASH, admin_hash)
             kv.put(s, dev.LAST_CONTACT_AT, iso(received_at))
             self._audit.record("device_paired", None, {"deviceId": response.deviceId}, session=s)
+        self._sharing.forget_key()
         self._clock_trust.clear_grant()
         self._clock_trust.record_sync(response.serverTime, sent_at, received_at)
         self._tokens.revoke_all()
@@ -448,9 +467,10 @@ class SyncEngine:
             self._roster.clear(s)
             quarantined = EventQueue.quarantine_unsent(s)
             kv.put(s, dev.REVOKED, "1")
-            kv.remove(s, dev.ROSTER_ETAG)
+            kv.remove(s, dev.ROSTER_ETAG, SHARING_STATE_KEY)
             self._audit.record("device_revoked", None, {"quarantined": quarantined}, session=s)
         self._secrets.delete(DEVICE_CREDENTIAL)
+        self._sharing.forget_key()
         self._clock_trust.clear_grant()
         self._tokens.revoke_all()
         self._on_revoked()

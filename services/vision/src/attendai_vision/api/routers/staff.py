@@ -96,6 +96,7 @@ def enrol_delete(
     student_id: str, runtime: RuntimeDep, token: BiometricAdminToken
 ) -> dict[str, Any]:
     deleted = runtime.templates.delete(student_id)
+    runtime.sharing.deleted(student_id)
     runtime.audit.record(
         "template_deleted", token.actor_member_id, {"studentId": student_id, "count": deleted}
     )

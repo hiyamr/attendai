@@ -34,6 +34,7 @@ from attendai_vision.services.events import EventQueue
 from attendai_vision.services.interactions import InteractionManager
 from attendai_vision.services.lockout import LockoutService
 from attendai_vision.services.roster import RosterService
+from attendai_vision.services.sharing import FaceSharing
 from attendai_vision.services.templates import TemplateStore
 from attendai_vision.storage import kv
 from attendai_vision.storage.db import Database
@@ -144,6 +145,15 @@ class Runtime:
         )
         models = self.models
         self.consent = ConsentFreshness(self.device, self.roster, self.clock_trust)
+        self.sharing = FaceSharing(
+            db=self.db,
+            cipher=self.cipher,
+            secrets=self.secrets,
+            device=self.device,
+            templates=self.templates,
+            audit=self.audit,
+            clock=self.clock,
+        )
         self.interactions = InteractionManager(
             clock=self.clock,
             camera=self.camera,
@@ -156,6 +166,7 @@ class Runtime:
             audit=self.audit,
             face_threshold=self.settings.face_threshold,
             consent=self.consent,
+            sharing=self.sharing,
         )
         self.sync = SyncEngine(
             db=self.db,
@@ -170,6 +181,7 @@ class Runtime:
             camera=self.camera,
             templates=self.templates,
             consent=self.consent,
+            sharing=self.sharing,
             server_url=self.settings.server_url,
             on_revoked=self.interactions.shutdown,
         )

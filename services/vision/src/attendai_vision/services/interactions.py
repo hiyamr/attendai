@@ -44,6 +44,7 @@ from attendai_vision.services.checkin import CheckinService, kiosk_locked, rejec
 from attendai_vision.services.consent_freshness import ConsentFreshness
 from attendai_vision.services.lockout import LockoutService
 from attendai_vision.services.roster import RosterService
+from attendai_vision.services.sharing import FaceSharing
 from attendai_vision.services.templates import TemplateStore
 from attendai_vision.timeutil import Clock, iso
 from attendai_vision.verification.decision import (
@@ -170,6 +171,7 @@ class InteractionManager:
         audit: AuditLog,
         face_threshold: float,
         consent: ConsentFreshness,
+        sharing: FaceSharing | None = None,
     ) -> None:
         self._clock = clock
         self._camera = camera
@@ -182,6 +184,7 @@ class InteractionManager:
         self._audit = audit
         self._face_threshold = face_threshold
         self._consent = consent
+        self._sharing = sharing
         self._lock = threading.Lock()
         self._active: Interaction | None = None
         self._finished: dict[str, Interaction] = {}
@@ -598,6 +601,8 @@ class InteractionManager:
         if not outcome.accepted:
             return {"result": "rejected", "reason": outcome.reason}
         stored = self._templates.replace(student.id, outcome.templates, self._clock.wall())
+        if self._sharing is not None:
+            self._sharing.enrolled(student.id, outcome.templates)
         self._audit.record(
             "template_enrolled",
             it.actor_member_id,

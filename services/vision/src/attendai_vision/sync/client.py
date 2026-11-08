@@ -122,6 +122,15 @@ class ServerClient:
         response = await self._request("POST", "/heartbeat", credential=credential, json=body)
         return _unwrap(response, HeartbeatResponse)
 
+    async def upload_face_templates(self, credential: str, body: dict[str, Any]) -> None:
+        await self._request("POST", "/face-templates", credential=credential, json=body)
+
+    async def upload_face_wraps(self, credential: str, body: dict[str, Any]) -> None:
+        await self._request("POST", "/face-templates/wraps", credential=credential, json=body)
+
+    async def delete_face_templates(self, credential: str, body: dict[str, Any]) -> None:
+        await self._request("POST", "/face-templates/delete", credential=credential, json=body)
+
     async def recovery(self, body: dict[str, Any]) -> RecoveryResponse:
         response = await self._request("POST", "/recovery", json=body)
         return _unwrap(response, RecoveryResponse)
