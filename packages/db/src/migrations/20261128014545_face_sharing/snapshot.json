@@ -1,0 +1,1005 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "12d5bbbd-d775-42d3-9b8a-5bf0056491b4",
+  "prevIds": [
+    "c5f50887-6eec-4dc5-882f-c0061fcb1c91"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_key_wrap"
+      ],
+      "writes": [
+        "s|tbl|public.face_key_wrap",
+        "n|tbl|public.face_key_wrap",
+        "e|tbl|public.face_key_wrap",
+        "n|rel|public.face_key_wrap",
+        "n|type|public.face_key_wrap",
+        "n|rel|public.face_key_wrap_pk"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_template_blob"
+      ],
+      "writes": [
+        "s|tbl|public.face_template_blob",
+        "n|tbl|public.face_template_blob",
+        "e|tbl|public.face_template_blob",
+        "n|rel|public.face_template_blob",
+        "n|type|public.face_template_blob",
+        "n|rel|public.face_template_blob_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "consent_record",
+        "covers_sharing"
+      ],
+      "writes": [
+        "s|col|public.consent_record.covers_sharing",
+        "n|col|public.consent_record.covers_sharing",
+        "e|col|public.consent_record.covers_sharing"
+      ],
+      "reads": [
+        "n|tbl|public.consent_record",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "device",
+        "sharing_public_key"
+      ],
+      "writes": [
+        "s|col|public.device.sharing_public_key",
+        "n|col|public.device.sharing_public_key",
+        "e|col|public.device.sharing_public_key"
+      ],
+      "reads": [
+        "n|tbl|public.device",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "device",
+        "sharing_approved_at"
+      ],
+      "writes": [
+        "s|col|public.device.sharing_approved_at",
+        "n|col|public.device.sharing_approved_at",
+        "e|col|public.device.sharing_approved_at"
+      ],
+      "reads": [
+        "n|tbl|public.device",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "device",
+        "sharing_approved_by"
+      ],
+      "writes": [
+        "s|col|public.device.sharing_approved_by",
+        "n|col|public.device.sharing_approved_by",
+        "e|col|public.device.sharing_approved_by"
+      ],
+      "reads": [
+        "n|tbl|public.device",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organization_settings",
+        "face_sharing_enabled"
+      ],
+      "writes": [
+        "s|col|public.organization_settings.face_sharing_enabled",
+        "n|col|public.organization_settings.face_sharing_enabled",
+        "e|col|public.organization_settings.face_sharing_enabled"
+      ],
+      "reads": [
+        "n|tbl|public.organization_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organization_settings",
+        "face_sharing_confirmed_at"
+      ],
+      "writes": [
+        "s|col|public.organization_settings.face_sharing_confirmed_at",
+        "n|col|public.organization_settings.face_sharing_confirmed_at",
+        "e|col|public.organization_settings.face_sharing_confirmed_at"
+      ],
+      "reads": [
+        "n|tbl|public.organization_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "organization_settings",
+        "face_sharing_confirmed_by"
+      ],
+      "writes": [
+        "s|col|public.organization_settings.face_sharing_confirmed_by",
+        "n|col|public.organization_settings.face_sharing_confirmed_by",
+        "e|col|public.organization_settings.face_sharing_confirmed_by"
+      ],
+      "reads": [
+        "n|tbl|public.organization_settings",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "student",
+        "consent_covers_sharing"
+      ],
+      "writes": [
+        "s|col|public.student.consent_covers_sharing",
+        "n|col|public.student.consent_covers_sharing",
+        "e|col|public.student.consent_covers_sharing"
+      ],
+      "reads": [
+        "n|tbl|public.student",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "face_key_wrap",
+        "face_key_wrap_device_idx"
+      ],
+      "writes": [
+        "s|idx|public.face_key_wrap_device_idx",
+        "n|idx|public.face_key_wrap_device_idx",
+        "e|idx|public.face_key_wrap_device_idx",
+        "n|rel|public.face_key_wrap_device_idx"
+      ],
+      "reads": [
+        "n|tbl|public.face_key_wrap",
+        "n|sch|public",
+        "n|col|public.face_key_wrap.device_id"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "face_template_blob",
+        "face_template_blob_org_idx"
+      ],
+      "writes": [
+        "s|idx|public.face_template_blob_org_idx",
+        "n|idx|public.face_template_blob_org_idx",
+        "e|idx|public.face_template_blob_org_idx",
+        "n|rel|public.face_template_blob_org_idx"
+      ],
+      "reads": [
+        "n|tbl|public.face_template_blob",
+        "n|sch|public",
+        "n|col|public.face_template_blob.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "device"
+      ],
+      "writes": [
+        "s|fk|public.device.device_sharing_approved_by_user_id_fkey",
+        "n|fk|public.device.device_sharing_approved_by_user_id_fkey",
+        "e|fk|public.device.device_sharing_approved_by_user_id_fkey",
+        "n|con|public.device.device_sharing_approved_by_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.device",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.device.sharing_approved_by",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_key_wrap"
+      ],
+      "writes": [
+        "s|fk|public.face_key_wrap.face_key_wrap_organization_id_organization_id_fkey",
+        "n|fk|public.face_key_wrap.face_key_wrap_organization_id_organization_id_fkey",
+        "e|fk|public.face_key_wrap.face_key_wrap_organization_id_organization_id_fkey",
+        "n|con|public.face_key_wrap.face_key_wrap_organization_id_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.face_key_wrap",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.face_key_wrap.organization_id",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_key_wrap"
+      ],
+      "writes": [
+        "s|fk|public.face_key_wrap.face_key_wrap_student_id_face_template_blob_student_id_fkey",
+        "n|fk|public.face_key_wrap.face_key_wrap_student_id_face_template_blob_student_id_fkey",
+        "e|fk|public.face_key_wrap.face_key_wrap_student_id_face_template_blob_student_id_fkey",
+        "n|con|public.face_key_wrap.face_key_wrap_student_id_face_template_blob_student_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.face_key_wrap",
+        "n|sch|public",
+        "n|tbl|public.face_template_blob",
+        "n|sch|public",
+        "n|col|public.face_key_wrap.student_id",
+        "n|col|public.face_template_blob.student_id",
+        "e|uniqueness|public.face_template_blob.student_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_key_wrap"
+      ],
+      "writes": [
+        "s|fk|public.face_key_wrap.face_key_wrap_device_fk",
+        "n|fk|public.face_key_wrap.face_key_wrap_device_fk",
+        "e|fk|public.face_key_wrap.face_key_wrap_device_fk",
+        "n|con|public.face_key_wrap.face_key_wrap_device_fk"
+      ],
+      "reads": [
+        "n|tbl|public.face_key_wrap",
+        "n|sch|public",
+        "n|tbl|public.device",
+        "n|sch|public",
+        "n|col|public.face_key_wrap.organization_id",
+        "n|col|public.face_key_wrap.device_id",
+        "n|col|public.device.organization_id",
+        "n|col|public.device.id",
+        "e|uniqueness|public.device.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_template_blob"
+      ],
+      "writes": [
+        "s|fk|public.face_template_blob.face_template_blob_organization_id_organization_id_fkey",
+        "n|fk|public.face_template_blob.face_template_blob_organization_id_organization_id_fkey",
+        "e|fk|public.face_template_blob.face_template_blob_organization_id_organization_id_fkey",
+        "n|con|public.face_template_blob.face_template_blob_organization_id_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.face_template_blob",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.face_template_blob.organization_id",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "face_template_blob"
+      ],
+      "writes": [
+        "s|fk|public.face_template_blob.face_template_blob_student_fk",
+        "n|fk|public.face_template_blob.face_template_blob_student_fk",
+        "e|fk|public.face_template_blob.face_template_blob_student_fk",
+        "n|con|public.face_template_blob.face_template_blob_student_fk"
+      ],
+      "reads": [
+        "n|tbl|public.face_template_blob",
+        "n|sch|public",
+        "n|tbl|public.student",
+        "n|sch|public",
+        "n|col|public.face_template_blob.organization_id",
+        "n|col|public.face_template_blob.student_id",
+        "n|col|public.student.organization_id",
+        "n|col|public.student.id",
+        "e|uniqueness|public.student.id.organization_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "organization_settings"
+      ],
+      "writes": [
+        "s|fk|public.organization_settings.organization_settings_face_sharing_confirmed_by_user_id_fkey",
+        "n|fk|public.organization_settings.organization_settings_face_sharing_confirmed_by_user_id_fkey",
+        "e|fk|public.organization_settings.organization_settings_face_sharing_confirmed_by_user_id_fkey",
+        "n|con|public.organization_settings.organization_settings_face_sharing_confirmed_by_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.organization_settings",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.organization_settings.face_sharing_confirmed_by",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "face_key_wrap",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "face_template_blob",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "consent_record",
+        "name": "covers_sharing",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "device",
+        "name": "sharing_public_key",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "device",
+        "name": "sharing_approved_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "device",
+        "name": "sharing_approved_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "student_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "device_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "blob_version",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "ephemeral",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "sealed",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "student_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "version",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "nonce",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "ciphertext",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "source_device_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization_settings",
+        "name": "face_sharing_enabled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization_settings",
+        "name": "face_sharing_confirmed_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization_settings",
+        "name": "face_sharing_confirmed_by",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "student",
+        "name": "consent_covers_sharing",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "face_key_wrap_device_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "device_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "face_template_blob_org_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "device",
+        "name": "device_sharing_approved_by_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "sharing_approved_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "face_key_wrap_organization_id_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "organization_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "face_key_wrap_student_id_face_template_blob_student_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "student_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "face_template_blob",
+        "columnsTo": [
+          "student_id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "face_key_wrap_device_fk",
+        "nameExplicit": true,
+        "columns": [
+          "organization_id",
+          "device_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "device",
+        "columnsTo": [
+          "organization_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "face_template_blob_organization_id_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "organization_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "face_template_blob_student_fk",
+        "nameExplicit": true,
+        "columns": [
+          "organization_id",
+          "student_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "student",
+        "columnsTo": [
+          "organization_id",
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "organization_settings",
+        "name": "organization_settings_face_sharing_confirmed_by_user_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "face_sharing_confirmed_by"
+        ],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_key_wrap",
+        "name": "face_key_wrap_pk",
+        "columns": [
+          "student_id",
+          "device_id"
+        ],
+        "nameExplicit": true,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "face_template_blob",
+        "name": "face_template_blob_pkey",
+        "columns": [
+          "student_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

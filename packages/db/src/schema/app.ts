@@ -74,6 +74,15 @@ export const organizationSettings = pgTable("organization_settings", {
 	// Set by a platform administrator. Members can't use the app and devices stop syncing while set.
 	suspendedAt: tstz("suspended_at"),
 	suspendedReason: text("suspended_reason"),
+	/**
+	 * Face templates shared, end-to-end encrypted, between the organisation's approved kiosks.
+	 * Off until an owner or admin confirms their impact assessment covers it.
+	 */
+	faceSharingEnabled: boolean("face_sharing_enabled").notNull().default(false),
+	faceSharingConfirmedAt: tstz("face_sharing_confirmed_at"),
+	faceSharingConfirmedBy: text("face_sharing_confirmed_by").references(() => user.id, {
+		onDelete: "set null",
+	}),
 	updatedAt: updatedAt(),
 });
 
@@ -101,6 +110,8 @@ export const student = pgTable(
 		email: text("email"),
 		notes: text("notes"),
 		biometricConsent: boolean("biometric_consent").notNull().default(false),
+		/** Their current consent also covers using their face template on the organisation's other kiosks. */
+		consentCoversSharing: boolean("consent_covers_sharing").notNull().default(false),
 		consentUpdatedAt: tstz("consent_updated_at"),
 		archivedAt: tstz("archived_at"),
 		createdAt: createdAt(),
@@ -156,7 +167,8 @@ export const consentRecord = pgTable(
 		id: id(),
 		organizationId: orgId(),
 		studentId: text("student_id").notNull(),
-		kind: text("kind", { enum: ["biometric"] })
+		/** biometric: face check-in itself. sharing: using the template on the organisation's other kiosks. */
+		kind: text("kind", { enum: ["biometric", "sharing"] })
 			.notNull()
 			.default("biometric"),
 		action: text("action", { enum: ["granted", "withdrawn"] }).notNull(),
@@ -167,6 +179,8 @@ export const consentRecord = pgTable(
 			.default("staff"),
 		/** The version of the consent notice the student saw, for student_link consent. */
 		noticeVersion: text("notice_version"),
+		/** The consent given also covers the organisation's other kiosks. */
+		coversSharing: boolean("covers_sharing").notNull().default(false),
 		recordedBy: text("recorded_by").references(() => user.id, { onDelete: "set null" }),
 		createdAt: createdAt(),
 	},
@@ -201,6 +215,10 @@ export const device = pgTable(
 		cameraName: text("camera_name"),
 		clockTrusted: boolean("clock_trusted").notNull().default(true),
 		offlineGrantHours: integer("offline_grant_hours"),
+		/** X25519 public key the kiosk receives shared face templates with. Its private key never leaves it. */
+		sharingPublicKey: text("sharing_public_key"),
+		sharingApprovedAt: tstz("sharing_approved_at"),
+		sharingApprovedBy: text("sharing_approved_by").references(() => user.id, { onDelete: "set null" }),
 		revokedAt: tstz("revoked_at"),
 		revokedBy: text("revoked_by").references(() => user.id, { onDelete: "set null" }),
 		pairedBy: text("paired_by").references(() => user.id, { onDelete: "set null" }),
@@ -711,5 +729,57 @@ export const consentRequest = pgTable(
 		}).onDelete("cascade"),
 		uniqueIndex("consent_request_token_idx").on(t.tokenHash),
 		index("consent_request_student_idx").on(t.studentId),
+	],
+);
+
+/**
+ * A student's face templates, encrypted on the kiosk that enrolled them under a key the server
+ * never sees. Kiosks get that key through face_key_wrap, sealed to their own public key.
+ */
+export const faceTemplateBlob = pgTable(
+	"face_template_blob",
+	{
+		organizationId: orgId(),
+		studentId: text("student_id").primaryKey(),
+		/** Changes on every re-enrolment, so kiosks know to replace what they hold. */
+		version: text("version").notNull(),
+		nonce: text("nonce").notNull(),
+		ciphertext: text("ciphertext").notNull(),
+		sourceDeviceId: text("source_device_id"),
+		createdAt: createdAt(),
+		updatedAt: updatedAt(),
+	},
+	(t) => [
+		foreignKey({
+			name: "face_template_blob_student_fk",
+			columns: [t.organizationId, t.studentId],
+			foreignColumns: [student.organizationId, student.id],
+		}).onDelete("cascade"),
+		index("face_template_blob_org_idx").on(t.organizationId),
+	],
+);
+
+/** The template key for one student, sealed to one approved kiosk. */
+export const faceKeyWrap = pgTable(
+	"face_key_wrap",
+	{
+		organizationId: orgId(),
+		studentId: text("student_id")
+			.notNull()
+			.references(() => faceTemplateBlob.studentId, { onDelete: "cascade" }),
+		deviceId: text("device_id").notNull(),
+		blobVersion: text("blob_version").notNull(),
+		ephemeral: text("ephemeral").notNull(),
+		sealed: text("sealed").notNull(),
+		createdAt: createdAt(),
+	},
+	(t) => [
+		primaryKey({ name: "face_key_wrap_pk", columns: [t.studentId, t.deviceId] }),
+		foreignKey({
+			name: "face_key_wrap_device_fk",
+			columns: [t.organizationId, t.deviceId],
+			foreignColumns: [device.organizationId, device.id],
+		}).onDelete("cascade"),
+		index("face_key_wrap_device_idx").on(t.deviceId),
 	],
 );
