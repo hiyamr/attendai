@@ -9,6 +9,7 @@ import { EmptyNote, PageHeader, Section } from "@/components/app/page-header";
 import { MethodLabel, StatusPill } from "@/components/app/status";
 import { formatDate, formatDateTime, formatDayDate, formatPercent, formatTime } from "@/lib/format";
 import { getMemberContext, requirePage } from "@/server/context";
+import { sharedKioskCount } from "@/server/services/face-sharing";
 import { getSettings } from "@/server/services/organisation";
 import { getStudent } from "@/server/services/students";
 
@@ -39,10 +40,13 @@ export default async function StudentPage({
 	const ctx = await requirePage("students.read");
 	const { id } = await params;
 	const askConsent = (await searchParams)["ask-consent"] === "1";
-	const [student, settings] = await Promise.all([
+	const [student, settings, sharedKiosks] = await Promise.all([
 		loadOr404(getStudent(ctx, id)),
 		getSettings(ctx.organizationId),
+		sharedKioskCount(ctx.organizationId, id),
 	]);
+	const sharingOffered = settings.faceSharingEnabled && settings.biometricEnabled;
+	const sharing = student.biometricConsent && student.consentCoversSharing;
 	const tz = settings.timezone;
 	const archived = Boolean(student.archivedAt);
 	const ref = { id: student.id, name: student.name };
@@ -225,6 +229,8 @@ export default async function StudentPage({
 							<ConsentControls
 								student={ref}
 								consent={student.biometricConsent}
+								sharing={sharing}
+								sharingOffered={sharingOffered}
 								archived={archived}
 								hasEmail={Boolean(student.email)}
 								askOnOpen={askConsent && settings.biometricEnabled}
@@ -242,9 +248,21 @@ export default async function StudentPage({
 							</div>
 							<p className="text-muted-foreground">
 								Optional, and only for adult volunteers who agree. Enrol them at the kiosk, or here when this
-								page is open on the kiosk computer. The face data stays on that device. PIN and tutor check-in
-								always work instead.
+								page is open on the kiosk computer.{" "}
+								{sharing && sharingOffered
+									? "They agreed to sharing, so once enrolled their encrypted template also goes to your other approved kiosks."
+									: "The face data stays on that device."}{" "}
+								PIN and tutor check-in always work instead.
 							</p>
+							{sharingOffered && student.biometricConsent ? (
+								<p className="text-sm">
+									{sharing
+										? sharedKiosks > 0
+											? `Shared with ${sharedKiosks} approved ${sharedKiosks === 1 ? "kiosk" : "kiosks"}.`
+											: "Agreed to sharing. Not shared yet: enrol them on an approved kiosk."
+										: "Not shared with other kiosks."}
+								</p>
+							) : null}
 							{settings.biometricEnabled ? (
 								<FaceEnrol
 									studentId={student.id}
@@ -288,24 +306,33 @@ export default async function StudentPage({
 										<li key={c.id}>
 											<p>
 												<span className="font-medium">
-													{c.method === "student_link"
+													{c.kind === "sharing"
 														? c.action === "granted"
-															? "Agreed by the student"
-															: "Withdrawn by the student"
-														: c.method === "paper_form"
-															? "Recorded from a signed form"
-															: c.action === "granted"
-																? "Consent recorded"
-																: "Consent withdrawn"}
+															? "Agreed to use on other kiosks"
+															: "Stopped use on other kiosks"
+														: c.method === "student_link"
+															? c.action === "granted"
+																? "Agreed by the student"
+																: "Withdrawn by the student"
+															: c.method === "paper_form"
+																? "Recorded from a signed form"
+																: c.action === "granted"
+																	? "Consent recorded"
+																	: "Consent withdrawn"}
 												</span>
 												<span className="text-muted-foreground">
 													{c.method === "student_link"
 														? `, on their consent link, ${formatDateTime(c.createdAt, tz)}`
 														: ` by ${c.recordedBy ?? "a former member"}, ${formatDateTime(c.createdAt, tz)}`}
 												</span>
-												{c.noticeVersion ? (
+												{c.noticeVersion || (c.kind === "biometric" && c.coversSharing) ? (
 													<span className="text-muted-foreground block text-xs">
-														Notice version {c.noticeVersion}
+														{[
+															c.noticeVersion ? `Notice version ${c.noticeVersion}` : null,
+															c.kind === "biometric" && c.coversSharing ? "Includes other kiosks" : null,
+														]
+															.filter(Boolean)
+															.join(". ")}
 													</span>
 												) : null}
 											</p>

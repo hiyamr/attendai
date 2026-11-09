@@ -142,12 +142,18 @@ export function PinControls({
 export function ConsentControls({
 	student,
 	consent,
+	sharing = false,
+	sharingOffered = false,
 	archived,
 	hasEmail = false,
 	askOnOpen = false,
 }: {
 	student: StudentRef;
 	consent: boolean;
+	/** Their consent also covers the organisation's other kiosks. */
+	sharing?: boolean;
+	/** The organisation shares templates between kiosks. */
+	sharingOffered?: boolean;
 	archived: boolean;
 	hasEmail?: boolean;
 	/** Opens the "Ask for consent" dialog straight away, used right after adding a student. */
@@ -157,6 +163,8 @@ export function ConsentControls({
 	const canManage = useCan("consent.manage");
 	const [askOpen, setAskOpen] = useState(askOnOpen && !consent && !archived);
 	const [recordOpen, setRecordOpen] = useState(false);
+	const [sharingFormOpen, setSharingFormOpen] = useState(false);
+	const [stopSharingOpen, setStopSharingOpen] = useState(false);
 	const [withdrawOpen, setWithdrawOpen] = useState(false);
 	const [withdrawNote, setWithdrawNote] = useState("");
 	const noteId = useId();
@@ -172,15 +180,52 @@ export function ConsentControls({
 					Record a paper form
 				</Button>
 				<AskConsentDialog open={askOpen} onOpenChange={setAskOpen} student={student} hasEmail={hasEmail} />
-				<RecordConsentDialog open={recordOpen} onOpenChange={setRecordOpen} student={student} />
+				<RecordConsentDialog
+					open={recordOpen}
+					onOpenChange={setRecordOpen}
+					student={student}
+					sharingOffered={sharingOffered}
+				/>
 			</div>
 		);
 	}
 	return (
-		<>
+		<div className="flex flex-wrap gap-2">
+			{sharing ? (
+				<Button size="sm" variant="ghost" onClick={() => setStopSharingOpen(true)}>
+					Stop sharing
+				</Button>
+			) : sharingOffered && !archived ? (
+				<Button size="sm" variant="ghost" onClick={() => setSharingFormOpen(true)}>
+					Record sharing form
+				</Button>
+			) : null}
 			<Button size="sm" variant="outline" onClick={() => setWithdrawOpen(true)}>
 				Withdraw consent
 			</Button>
+			<RecordConsentDialog
+				open={sharingFormOpen}
+				onOpenChange={setSharingFormOpen}
+				student={student}
+				sharingOffered
+				sharingOnly
+			/>
+			<ConfirmDialog
+				open={stopSharingOpen}
+				onOpenChange={setStopSharingOpen}
+				title={`Stop using ${student.name}'s face template on other kiosks?`}
+				description="The shared copy is deleted from the server now, and other kiosks delete theirs at their next sync. The kiosk that enrolled them keeps it, and face check-in stays on there."
+				confirmLabel="Stop sharing"
+				destructive
+				onConfirm={async () => {
+					await api(`/students/${student.id}/consent`, {
+						method: "POST",
+						json: { action: "withdrawn", scope: "sharing" },
+					});
+					toast.success("Sharing stopped. Other kiosks delete their copy at their next sync.");
+					router.refresh();
+				}}
+			/>
 			<ConfirmDialog
 				open={withdrawOpen}
 				onOpenChange={(next) => {
@@ -211,7 +256,7 @@ export function ConsentControls({
 					/>
 				</div>
 			</ConfirmDialog>
-		</>
+		</div>
 	);
 }
 
@@ -348,21 +393,28 @@ function RecordConsentDialog({
 	open,
 	onOpenChange,
 	student,
+	sharingOffered = false,
+	sharingOnly = false,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
 	student: StudentRef;
+	sharingOffered?: boolean;
+	/** They already consented to face check-in; this form adds the organisation's other kiosks. */
+	sharingOnly?: boolean;
 }) {
 	const router = useRouter();
 	const [confirmed, setConfirmed] = useState(false);
+	const [covers, setCovers] = useState(false);
 	const [evidence, setEvidence] = useState("");
 	const [pending, setPending] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
-	const ids = { check: useId(), evidence: useId() };
+	const ids = { check: useId(), covers: useId(), evidence: useId() };
 
 	function close(next: boolean) {
 		if (!next) {
 			setConfirmed(false);
+			setCovers(false);
 			setEvidence("");
 			setFailure(null);
 		}
@@ -390,9 +442,20 @@ function RecordConsentDialog({
 						try {
 							await api(`/students/${student.id}/consent`, {
 								method: "POST",
-								json: { action: "granted", confirmAdult: true, evidence: evidence.trim() },
+								json: sharingOnly
+									? { action: "granted", scope: "sharing", evidence: evidence.trim() }
+									: {
+											action: "granted",
+											confirmAdult: true,
+											evidence: evidence.trim(),
+											coversSharing: sharingOffered && covers,
+										},
 							});
-							toast.success("Consent recorded from their signed form.");
+							toast.success(
+								sharingOnly
+									? "Sharing recorded from their signed form."
+									: "Consent recorded from their signed form.",
+							);
 							close(false);
 							router.refresh();
 						} catch (caught) {
@@ -403,10 +466,13 @@ function RecordConsentDialog({
 					}}
 				>
 					<DialogHeader>
-						<DialogTitle>Record a signed consent form</DialogTitle>
+						<DialogTitle>
+							{sharingOnly ? "Record a signed sharing form" : "Record a signed consent form"}
+						</DialogTitle>
 						<DialogDescription>
-							Only use this if {student.name} has signed a paper form agreeing to face check-in. Otherwise,
-							use &quot;Ask for consent&quot; so they can choose for themselves.
+							{sharingOnly
+								? `Only use this if ${student.name} has signed a form agreeing to their face template being used on your other kiosks. Otherwise, send them a new consent link so they can choose for themselves.`
+								: `Only use this if ${student.name} has signed a paper form agreeing to face check-in. Otherwise, use "Ask for consent" so they can choose for themselves.`}
 						</DialogDescription>
 					</DialogHeader>
 					{failure ? <FormAlert>{failure}</FormAlert> : null}
@@ -418,9 +484,25 @@ function RecordConsentDialog({
 							className="mt-0.5"
 						/>
 						<Label htmlFor={ids.check} className="text-sm leading-snug font-normal">
-							I have their signed form, and they are 18 or over
+							{sharingOnly
+								? "I have their signed form agreeing to use on our other kiosks"
+								: "I have their signed form, and they are 18 or over"}
 						</Label>
 					</div>
+					{sharingOffered && !sharingOnly ? (
+						<div className="flex items-start gap-3 rounded-md border px-3 py-3">
+							<Checkbox
+								id={ids.covers}
+								checked={covers}
+								onCheckedChange={(next) => setCovers(Boolean(next))}
+								className="mt-0.5"
+							/>
+							<Label htmlFor={ids.covers} className="text-sm leading-snug font-normal">
+								The form also agrees to their face template being used on our other approved kiosks. Leave
+								this unticked if it doesn&apos;t say so.
+							</Label>
+						</div>
+					) : null}
 					<div className="space-y-1.5">
 						<Label htmlFor={ids.evidence}>Form reference</Label>
 						<Input
@@ -437,7 +519,7 @@ function RecordConsentDialog({
 						</Button>
 						<Button type="submit" disabled={pending}>
 							{pending ? <Spinner /> : null}
-							Record consent
+							{sharingOnly ? "Record sharing" : "Record consent"}
 						</Button>
 					</DialogFooter>
 				</form>

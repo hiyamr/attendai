@@ -2,6 +2,7 @@ import type { Executor } from "@attendai/db";
 import {
 	auditLog,
 	device,
+	faceTemplateBlob,
 	groupTutor,
 	invitation,
 	member,
@@ -252,6 +253,10 @@ export async function privacyOverview(ctx: MemberContext) {
 		.select({
 			active: count(),
 			consented: sql<number>`count(*) filter (where ${student.biometricConsent})`.mapWith(Number),
+			sharing:
+				sql<number>`count(*) filter (where ${student.biometricConsent} and ${student.consentCoversSharing})`.mapWith(
+					Number,
+				),
 		})
 		.from(student)
 		.where(and(eq(student.organizationId, ctx.organizationId), isNull(student.archivedAt)));
@@ -269,9 +274,22 @@ export async function privacyOverview(ctx: MemberContext) {
 				eq(device.status, "active"),
 			),
 		);
+	const [sharing] = await db
+		.select({
+			kiosks: sql<number>`count(*) filter (where ${device.sharingApprovedAt} is not null)`.mapWith(Number),
+			templates:
+				sql<number>`(select count(*) from ${faceTemplateBlob} where ${faceTemplateBlob.organizationId} = ${ctx.organizationId})`.mapWith(
+					Number,
+				),
+		})
+		.from(device)
+		.where(and(eq(device.organizationId, ctx.organizationId), eq(device.status, "active")));
 	return {
 		activeStudents: students?.active ?? 0,
 		consentedStudents: students?.consented ?? 0,
+		sharingStudents: students?.sharing ?? 0,
+		approvedKiosks: sharing?.kiosks ?? 0,
+		sharedTemplates: sharing?.templates ?? 0,
 		enrolledStudents: enrolments?.students ?? 0,
 		devicesWithEnrolments: enrolments?.devices ?? 0,
 	};

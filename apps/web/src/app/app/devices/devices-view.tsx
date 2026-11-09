@@ -39,6 +39,8 @@ type DialogState =
 	| { kind: "edit"; device: DeviceRow }
 	| { kind: "revoke"; device: DeviceRow }
 	| { kind: "recover"; device: DeviceRow }
+	| { kind: "share"; device: DeviceRow }
+	| { kind: "unshare"; device: DeviceRow }
 	| null;
 
 export function DevicesView({
@@ -47,12 +49,14 @@ export function DevicesView({
 	canManage,
 	defaultOfflineHours,
 	timezone,
+	sharingEnabled,
 }: {
 	devices: DeviceRow[];
 	groups: GroupOption[];
 	canManage: boolean;
 	defaultOfflineHours: number;
 	timezone: string;
+	sharingEnabled: boolean;
 }) {
 	const router = useRouter();
 	const [pairOpen, setPairOpen] = useState(false);
@@ -125,6 +129,7 @@ export function DevicesView({
 										canManage={canManage}
 										timezone={timezone}
 										defaultOfflineHours={defaultOfflineHours}
+										sharingEnabled={sharingEnabled}
 										onAction={(kind) => setDialog({ kind, device: d })}
 									/>
 								))}
@@ -149,6 +154,7 @@ export function DevicesView({
 										canManage={canManage}
 										timezone={timezone}
 										defaultOfflineHours={defaultOfflineHours}
+										sharingEnabled={sharingEnabled}
 										onAction={(kind) => setDialog({ kind, device: d })}
 									/>
 								))}
@@ -205,6 +211,52 @@ export function DevicesView({
 							router.refresh();
 						}}
 					/>
+					<ConfirmDialog
+						open={dialog?.kind === "share"}
+						onOpenChange={(next) => {
+							if (!next) setDialog(null);
+						}}
+						title={dialog?.kind === "share" ? `Approve ${dialog.device.name} for sharing?` : "Approve kiosk?"}
+						description={
+							<span className="block space-y-2">
+								<span className="block">
+									It will receive face templates for students who agreed to sharing and are expected at its
+									sessions.
+								</span>
+								<span className="block">
+									First check that this fingerprint matches the one on the kiosk, under Staff, then Device
+									settings:
+								</span>
+								<span className="bg-muted block rounded-md px-3 py-2 text-center font-mono text-base tracking-wide">
+									{dialog?.kind === "share" ? dialog.device.sharingFingerprint : null}
+								</span>
+								<span className="block">If they don&apos;t match, don&apos;t approve it.</span>
+							</span>
+						}
+						confirmLabel="They match, approve"
+						onConfirm={async () => {
+							if (dialog?.kind !== "share") return;
+							await api(`/devices/${dialog.device.id}/sharing`, { method: "PUT", json: { approved: true } });
+							toast.success(`${dialog.device.name} can now receive shared templates`);
+							router.refresh();
+						}}
+					/>
+					<ConfirmDialog
+						open={dialog?.kind === "unshare"}
+						onOpenChange={(next) => {
+							if (!next) setDialog(null);
+						}}
+						title={dialog?.kind === "unshare" ? `Stop sharing with ${dialog.device.name}?` : "Stop sharing?"}
+						description="Its keys for shared templates are deleted now, and the kiosk deletes the templates it received from other kiosks at its next sync. Templates it enrolled itself stay on it."
+						confirmLabel="Stop sharing"
+						destructive
+						onConfirm={async () => {
+							if (dialog?.kind !== "unshare") return;
+							await api(`/devices/${dialog.device.id}/sharing`, { method: "PUT", json: { approved: false } });
+							toast.success(`${dialog.device.name} no longer receives shared templates`);
+							router.refresh();
+						}}
+					/>
 					<RecoverDialog
 						device={dialog?.kind === "recover" ? dialog.device : null}
 						onOpenChange={(next) => {
@@ -223,6 +275,7 @@ function DeviceItem({
 	canManage,
 	timezone,
 	defaultOfflineHours,
+	sharingEnabled,
 	onAction,
 }: {
 	device: DeviceRow;
@@ -230,7 +283,8 @@ function DeviceItem({
 	canManage: boolean;
 	timezone: string;
 	defaultOfflineHours: number;
-	onAction: (kind: "edit" | "revoke" | "recover") => void;
+	sharingEnabled: boolean;
+	onAction: (kind: "edit" | "revoke" | "recover" | "share" | "unshare") => void;
 }) {
 	const isRevoked = d.status === "revoked";
 	const models = Object.values(d.models ?? {}).filter(Boolean);
@@ -377,6 +431,46 @@ function DeviceItem({
 					)}
 				</Detail>
 			</dl>
+
+			{sharingEnabled && !isRevoked ? (
+				<div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border px-3 py-2.5 text-sm">
+					<div className="min-w-0 space-y-0.5">
+						<p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+							<span className="font-medium">Shared face templates</span>
+							{d.sharingApprovedAt ? (
+								<span className="border-present/25 bg-present-soft text-present inline-flex h-5 items-center rounded-md border px-1.5 text-xs font-medium">
+									Approved
+								</span>
+							) : (
+								<span className="text-muted-foreground inline-flex h-5 items-center rounded-md border border-dashed px-1.5 text-xs font-medium">
+									Not approved
+								</span>
+							)}
+						</p>
+						<p className="text-muted-foreground text-xs">
+							{d.sharingFingerprint ? (
+								<>
+									Key fingerprint{" "}
+									<span className="text-foreground font-mono tracking-wide">{d.sharingFingerprint}</span>
+								</>
+							) : (
+								"Waiting for the kiosk to send its key. Update its software and let it connect."
+							)}
+						</p>
+					</div>
+					{canManage && d.sharingFingerprint ? (
+						d.sharingApprovedAt ? (
+							<Button variant="ghost" size="sm" onClick={() => onAction("unshare")}>
+								Stop sharing
+							</Button>
+						) : (
+							<Button variant="outline" size="sm" onClick={() => onAction("share")}>
+								Approve
+							</Button>
+						)
+					) : null}
+				</div>
+			) : null}
 		</li>
 	);
 }

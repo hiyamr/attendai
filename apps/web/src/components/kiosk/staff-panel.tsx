@@ -530,20 +530,25 @@ type LocalEvent = {
 	reason: string | null;
 };
 
+type SharingInfo = { enabled: boolean; shared: number; pending: number; fingerprint: string };
+
 function DeviceTools() {
 	const [cameras, setCameras] = useState<{ cameras: CameraOption[]; selected: number | null } | null>(null);
+	const [sharing, setSharing] = useState<SharingInfo | null>(null);
 	const [events, setEvents] = useState<LocalEvent[] | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
 	const [syncing, setSyncing] = useState(false);
 
 	const load = useCallback(async () => {
 		try {
-			const [cams, local] = await Promise.all([
+			const [cams, local, share] = await Promise.all([
 				vision<{ cameras: CameraOption[]; selected: number | null }>("/cameras", { token: "elevated" }),
 				vision<{ events: LocalEvent[] }>("/events/local", { token: "elevated" }),
+				vision<SharingInfo>("/sharing", { token: "elevated" }).catch(() => null),
 			]);
 			setCameras(cams);
 			setEvents(local.events);
+			setSharing(share);
 		} catch (caught) {
 			setMessage(caught instanceof VisionError ? caught.message : "Couldn't load device details.");
 		}
@@ -594,6 +599,22 @@ function DeviceTools() {
 					<Spinner />
 				)}
 			</section>
+			{sharing ? (
+				<section className="space-y-1.5">
+					<h3 className="font-semibold">Face templates from other kiosks</h3>
+					<p className="text-sm">
+						Key fingerprint{" "}
+						<span className="bg-muted rounded px-1.5 py-0.5 font-mono text-sm tracking-wide">
+							{sharing.fingerprint}
+						</span>
+					</p>
+					<p className="text-muted-foreground text-sm">
+						{sharing.enabled
+							? `Approved for sharing. ${sharing.shared} shared ${sharing.shared === 1 ? "template" : "templates"} on this kiosk${sharing.pending ? `, ${sharing.pending} waiting to send` : ""}.`
+							: "Not receiving shared templates. To approve this kiosk, check that this fingerprint matches the one on the Devices page."}
+					</p>
+				</section>
+			) : null}
 			<section className="space-y-2">
 				<div className="flex flex-wrap items-center justify-between gap-2">
 					<h3 className="font-semibold">Recent check-ins on this device</h3>

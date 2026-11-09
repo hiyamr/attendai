@@ -25,6 +25,7 @@ export function ConfirmDialog({
 	confirmLabel,
 	destructive,
 	typeToConfirm,
+	confirmDisabled,
 	onConfirm,
 	children,
 }: {
@@ -35,6 +36,8 @@ export function ConfirmDialog({
 	confirmLabel: string;
 	destructive?: boolean;
 	typeToConfirm?: string;
+	/** Keeps the confirm button off until something in the dialog's own content is done. */
+	confirmDisabled?: boolean;
 	onConfirm: () => Promise<void> | void;
 	children?: React.ReactNode;
 }) {
@@ -42,7 +45,7 @@ export function ConfirmDialog({
 	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const inputId = useId();
-	const blocked = typeToConfirm !== undefined && typed.trim() !== typeToConfirm;
+	const blocked = Boolean(confirmDisabled) || (typeToConfirm !== undefined && typed.trim() !== typeToConfirm);
 
 	return (
 		<AlertDialog

@@ -25,6 +25,7 @@ export default async function DevicesPage() {
 			canManage={can(ctx.role, "devices.manage")}
 			defaultOfflineHours={settings.offlineGrantHours}
 			timezone={settings.timezone}
+			sharingEnabled={settings.faceSharingEnabled && settings.biometricEnabled}
 		/>
 	);
 }
