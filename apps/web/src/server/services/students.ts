@@ -38,6 +38,8 @@ import { assertCan, type MemberContext } from "../context";
 import { hashSecret } from "../crypto";
 import { badRequest, conflict, notFound } from "../http";
 import { accessibleGroupIds, assertGroupAccess, assertStudentAccess } from "../scope";
+import { deleteSharedTemplates, sharingActive } from "./face-sharing";
+import { getSettings } from "./organisation";
 import { refreshUpcomingAttendees } from "./sessions";
 import { summaryByStudent } from "./stats";
 
@@ -238,6 +240,8 @@ export async function getStudent(ctx: MemberContext, studentId: string) {
 			.select({
 				id: consentRecord.id,
 				action: consentRecord.action,
+				kind: consentRecord.kind,
+				coversSharing: consentRecord.coversSharing,
 				evidence: consentRecord.evidence,
 				method: consentRecord.method,
 				noticeVersion: consentRecord.noticeVersion,
@@ -436,6 +440,7 @@ export async function setArchived(ctx: MemberContext, studentId: string, archive
 			.set({ archivedAt: archived ? new Date() : null })
 			.where(and(eq(student.organizationId, ctx.organizationId), eq(student.id, studentId)));
 		if (archived) {
+			await deleteSharedTemplates(tx, ctx.organizationId, studentId);
 			await tx.delete(sessionAttendee).where(
 				and(
 					eq(sessionAttendee.organizationId, ctx.organizationId),
@@ -517,16 +522,21 @@ export const consentSchema = z.object({
 	action: z.enum(["granted", "withdrawn"]),
 	evidence: z.string().trim().max(200).optional(),
 	confirmAdult: z.boolean().optional(),
+	/** The signed form also covers the organisation's other kiosks. */
+	coversSharing: z.boolean().optional(),
+	/** "sharing" adds or removes only the other-kiosks part, leaving face check-in itself as it is. */
+	scope: z.enum(["all", "sharing"]).default("all"),
 });
 
 export async function recordConsent(
 	ctx: MemberContext,
 	studentId: string,
-	input: z.infer<typeof consentSchema>,
+	input: z.input<typeof consentSchema>,
 ) {
 	assertCan(ctx, "consent.manage");
 	const row = await getStudentRow(ctx, studentId);
 	await assertStudentAccess(ctx, studentId);
+	if (input.scope === "sharing") return recordSharingConsent(ctx, row, input);
 	if (input.action === "granted" && !input.confirmAdult) {
 		throw badRequest("Confirm that the participant is a consenting adult volunteer.");
 	}
@@ -535,22 +545,74 @@ export async function recordConsent(
 		throw badRequest("Add the reference of their signed consent form.");
 	}
 	if (row.biometricConsent === (input.action === "granted")) return;
+	const granted = input.action === "granted";
+	const coversSharing =
+		granted && Boolean(input.coversSharing) && sharingActive(await getSettings(ctx.organizationId));
 	const now = new Date();
 	await db.transaction(async (tx) => {
 		await tx.insert(consentRecord).values({
 			organizationId: ctx.organizationId,
 			studentId,
 			action: input.action,
-			method: input.action === "granted" ? "paper_form" : "staff",
+			method: granted ? "paper_form" : "staff",
 			evidence: input.evidence || null,
+			coversSharing,
 			recordedBy: ctx.userId,
 			createdAt: now,
 		});
 		await tx
 			.update(student)
-			.set({ biometricConsent: input.action === "granted", consentUpdatedAt: now })
+			.set({ biometricConsent: granted, consentCoversSharing: coversSharing, consentUpdatedAt: now })
 			.where(and(eq(student.organizationId, ctx.organizationId), eq(student.id, studentId)));
-		await audit(tx, ctx, { action: `consent.${input.action}`, entityType: "student", entityId: studentId });
+		if (!granted) await deleteSharedTemplates(tx, ctx.organizationId, studentId);
+		await audit(tx, ctx, {
+			action: `consent.${input.action}`,
+			entityType: "student",
+			entityId: studentId,
+			metadata: coversSharing ? { coversSharing } : {},
+		});
+	});
+}
+
+/** Adds or removes consent to use the student's template on the organisation's other kiosks. */
+async function recordSharingConsent(
+	ctx: MemberContext,
+	row: typeof student.$inferSelect,
+	input: z.input<typeof consentSchema>,
+) {
+	const granted = input.action === "granted";
+	if (granted) {
+		if (!row.biometricConsent) throw badRequest("Record their consent to face check-in first.");
+		if (!sharingActive(await getSettings(ctx.organizationId))) {
+			throw badRequest("Face template sharing is turned off for this organisation.");
+		}
+		if ((input.evidence ?? "").trim().length < 3)
+			throw badRequest("Add the reference of their signed consent form.");
+	}
+	if (row.consentCoversSharing === granted) return;
+	const now = new Date();
+	await db.transaction(async (tx) => {
+		await tx.insert(consentRecord).values({
+			organizationId: ctx.organizationId,
+			studentId: row.id,
+			kind: "sharing",
+			action: input.action,
+			method: granted ? "paper_form" : "staff",
+			evidence: input.evidence || null,
+			coversSharing: granted,
+			recordedBy: ctx.userId,
+			createdAt: now,
+		});
+		await tx
+			.update(student)
+			.set({ consentCoversSharing: granted, consentUpdatedAt: now })
+			.where(and(eq(student.organizationId, ctx.organizationId), eq(student.id, row.id)));
+		if (!granted) await deleteSharedTemplates(tx, ctx.organizationId, row.id);
+		await audit(tx, ctx, {
+			action: `consent.sharing_${input.action}`,
+			entityType: "student",
+			entityId: row.id,
+		});
 	});
 }
 

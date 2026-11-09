@@ -7,14 +7,16 @@ import { Spinner } from "@attendai/ui/components/spinner";
 import { CircleCheck } from "lucide-react";
 import { useId, useState } from "react";
 
-async function answer(token: string, body: unknown): Promise<{ consent: boolean }> {
+type Answer = { consent: boolean; sharing: boolean };
+
+async function answer(token: string, body: unknown): Promise<Answer> {
 	const response = await fetch(`/api/v1/consent/${encodeURIComponent(token)}`, {
 		method: "POST",
 		headers: { "Content-Type": "application/json" },
 		body: JSON.stringify(body),
 	});
 	const payload = (await response.json().catch(() => null)) as
-		| { data: { consent: boolean } }
+		| { data: Answer }
 		| { error: { message: string } }
 		| null;
 	if (!response.ok || !payload || "error" in payload) {
@@ -23,22 +25,28 @@ async function answer(token: string, body: unknown): Promise<{ consent: boolean 
 	return payload.data;
 }
 
-/** Nothing is ticked for them: agreeing takes two ticks and a button press. */
+/** Nothing is ticked for them: agreeing takes two ticks and a button press. Sharing is a third, optional tick. */
 export function ConsentChoice({
 	token,
 	initialConsent,
+	initialSharing,
+	sharingOffered,
 	canGrant,
 	expired,
 	organisationName,
 }: {
 	token: string;
 	initialConsent: boolean;
+	initialSharing: boolean;
+	sharingOffered: boolean;
 	canGrant: boolean;
 	expired: boolean;
 	organisationName: string;
 }) {
-	const ids = { adult: useId(), understood: useId() };
+	const ids = { adult: useId(), understood: useId(), sharing: useId() };
 	const [consent, setConsent] = useState(initialConsent);
+	const [sharing, setSharing] = useState(initialSharing);
+	const [wantSharing, setWantSharing] = useState(false);
 	const [declined, setDeclined] = useState(false);
 	const [adult, setAdult] = useState(false);
 	const [understood, setUnderstood] = useState(false);
@@ -49,7 +57,9 @@ export function ConsentChoice({
 		setPending(true);
 		setError(null);
 		try {
-			setConsent((await answer(token, body)).consent);
+			const result = await answer(token, body);
+			setConsent(result.consent);
+			setSharing(result.sharing);
 		} catch (caught) {
 			setError(caught instanceof Error ? caught.message : "That didn't work. Try again.");
 		} finally {
@@ -68,15 +78,41 @@ export function ConsentChoice({
 					A member of staff at {organisationName} will enrol your face on the kiosk. You can change your mind
 					at any time on this page, and your PIN always works too.
 				</p>
+				{sharingOffered || sharing ? (
+					<p className="text-sm">
+						{sharing
+							? `Your face template is also used on ${organisationName}'s other approved kiosks, so you only need to enrol once.`
+							: "Your face template stays on the kiosk that enrols you."}
+					</p>
+				) : null}
 				{error ? (
 					<p role="alert" className="text-destructive text-sm">
 						{error}
 					</p>
 				) : null}
-				<Button variant="outline" disabled={pending} onClick={() => send({ action: "withdrawn" })}>
-					{pending ? <Spinner /> : null}
-					Withdraw my consent
-				</Button>
+				<div className="flex flex-wrap gap-2">
+					{sharing ? (
+						<Button
+							variant="outline"
+							disabled={pending}
+							onClick={() => send({ action: "sharing", sharing: false })}
+						>
+							Stop using it on other kiosks
+						</Button>
+					) : sharingOffered && canGrant ? (
+						<Button
+							variant="outline"
+							disabled={pending}
+							onClick={() => send({ action: "sharing", sharing: true })}
+						>
+							Also use it on other kiosks
+						</Button>
+					) : null}
+					<Button variant="outline" disabled={pending} onClick={() => send({ action: "withdrawn" })}>
+						{pending ? <Spinner /> : null}
+						Withdraw my consent
+					</Button>
+				</div>
 			</div>
 		);
 	}
@@ -110,7 +146,14 @@ export function ConsentChoice({
 			className="space-y-4 rounded-lg border p-4"
 			onSubmit={(event) => {
 				event.preventDefault();
-				if (adult && understood) void send({ action: "granted", adult: true, understood: true });
+				if (adult && understood) {
+					void send({
+						action: "granted",
+						adult: true,
+						understood: true,
+						sharing: sharingOffered && wantSharing,
+					});
+				}
 			}}
 		>
 			<div className="flex items-start gap-3">
@@ -136,6 +179,20 @@ export function ConsentChoice({
 					attendance kiosk so I can check in by face.
 				</Label>
 			</div>
+			{sharingOffered ? (
+				<div className="flex items-start gap-3 border-t pt-4">
+					<Checkbox
+						id={ids.sharing}
+						checked={wantSharing}
+						onCheckedChange={(next) => setWantSharing(Boolean(next))}
+						className="mt-0.5"
+					/>
+					<Label htmlFor={ids.sharing} className="text-sm leading-snug font-normal">
+						Optional: also use it on {organisationName}&apos;s other approved kiosks, so I only need to enrol
+						once.
+					</Label>
+				</div>
+			) : null}
 			{error ? (
 				<p role="alert" className="text-destructive text-sm">
 					{error}

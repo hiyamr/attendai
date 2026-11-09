@@ -1,5 +1,5 @@
 import { themeCss } from "@attendai/shared/branding";
-import { CONSENT_NOTICE_VERSION, consentNotice } from "@attendai/shared/consent";
+import { consentNotice, noticeVersion } from "@attendai/shared/consent";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
@@ -21,7 +21,7 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
 	const theme = await getTheme(view.organizationId);
 	const css = themeCss(theme);
 	const name = theme.appName ?? view.organisationName;
-	const sections = consentNotice(view.organisationName);
+	const sections = consentNotice(view.organisationName, { sharing: view.sharingOffered });
 
 	return (
 		<div className="bg-background min-h-svh px-5 py-10">
@@ -77,12 +77,14 @@ export default async function ConsentPage({ params }: { params: Promise<{ token:
 				<ConsentChoice
 					token={token}
 					initialConsent={view.consent}
+					initialSharing={view.sharing}
+					sharingOffered={view.sharingOffered}
 					canGrant={view.canGrant}
 					expired={view.expired}
 					organisationName={view.organisationName}
 				/>
 				<p className="text-muted-foreground text-xs">
-					Notice version {CONSENT_NOTICE_VERSION}. {name} uses AttendAI for attendance.
+					Notice version {noticeVersion(view.sharingOffered)}. {name} uses AttendAI for attendance.
 				</p>
 			</main>
 		</div>
