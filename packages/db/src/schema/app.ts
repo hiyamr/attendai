@@ -144,21 +144,29 @@ export const studentPin = pgTable(
 	],
 );
 
-/** A staff member's kiosk sign-in: their kiosk ID and a hash of their personal passphrase. */
-export const memberKioskPin = pgTable(
-	"member_kiosk_pin",
+/** A staff member's kiosk passphrase, as a one-way hash. They sign in with it and their staff ID. */
+export const memberKioskPin = pgTable("member_kiosk_pin", {
+	memberId: text("member_id")
+		.primaryKey()
+		.references(() => member.id, { onDelete: "cascade" }),
+	organizationId: orgId(),
+	offlineVerifier: text("offline_verifier").notNull(),
+	version: integer("version").notNull().default(1),
+	updatedAt: updatedAt(),
+});
+
+/** Every member's staff ID: assigned once, unique within the organisation, and never changed. */
+export const memberStaffId = pgTable(
+	"member_staff_id",
 	{
 		memberId: text("member_id")
 			.primaryKey()
 			.references(() => member.id, { onDelete: "cascade" }),
 		organizationId: orgId(),
-		/** Typed at the kiosk with the passphrase. Unique within the organisation and changeable. */
-		staffCode: text("staff_code"),
-		offlineVerifier: text("offline_verifier").notNull(),
-		version: integer("version").notNull().default(1),
-		updatedAt: updatedAt(),
+		staffId: text("staff_id").notNull(),
+		createdAt: createdAt(),
 	},
-	(t) => [uniqueIndex("member_kiosk_pin_staff_code_idx").on(t.organizationId, t.staffCode)],
+	(t) => [uniqueIndex("member_staff_id_org_idx").on(t.organizationId, t.staffId)],
 );
 
 export const consentRecord = pgTable(

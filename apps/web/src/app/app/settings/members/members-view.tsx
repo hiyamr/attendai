@@ -105,7 +105,15 @@ export function MembersView({
 										<span className="truncate">{m.name}</span>
 										{isSelf ? <Badge variant="secondary">You</Badge> : null}
 									</p>
-									<p className="text-muted-foreground truncate text-xs">{m.email}</p>
+									<p className="text-muted-foreground truncate text-xs">
+										{m.email}
+										{m.staffId ? (
+											<>
+												<span aria-hidden> · </span>
+												Staff ID <span className="text-foreground tabular font-mono">{m.staffId}</span>
+											</>
+										) : null}
+									</p>
 									{m.role === "tutor" || groups.length > 0 ? (
 										<p className="text-muted-foreground mt-1 text-xs">
 											{groups.length || hiddenGroups

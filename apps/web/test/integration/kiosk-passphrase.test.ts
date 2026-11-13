@@ -7,8 +7,8 @@ import {
 	getKioskAccess,
 	hasKioskPassphrase,
 	setKioskPassphrase,
-	setKioskStaffCode,
 } from "@/server/services/devices";
+import { listMembers } from "@/server/services/organisation";
 
 import { createFixture, decodeJws, expectCode, pairTestDevice, type TestOrgFixture } from "./helpers";
 
@@ -48,22 +48,32 @@ describe("personal kiosk passphrases", () => {
 	});
 });
 
-describe("kiosk IDs", () => {
-	it("are assigned with the first passphrase, can be changed and must be unique", async () => {
-		const tutor = await setKioskPassphrase(a.org.tutor, "tutor has own words");
-		expect(tutor?.staffCode).toMatch(/^\d{6}$/);
-		expect((await getKioskAccess(a.org.tutor)).staffCode).toBe(tutor?.staffCode);
-		await setKioskStaffCode(a.org.tutor, " tess01 ");
-		expect((await getKioskAccess(a.org.tutor)).staffCode).toBe("TESS01");
-		await expectCode(setKioskStaffCode(a.org.owner, "TESS01"), "conflict");
-		await expectCode(setKioskStaffCode(a.org.tutor, "a b"), "bad_request");
-		const again = await setKioskPassphrase(a.org.tutor, "tutor changed words");
-		expect(again?.staffCode).toBe("TESS01");
+describe("staff IDs", () => {
+	it("every member has one, without needing a passphrase, and it stays the same", async () => {
+		const before = await getKioskAccess(a.org.tutor);
+		expect(before).toMatchObject({ hasPassphrase: false });
+		expect(before.staffCode).toMatch(/^\d{6}$/);
+		const set = await setKioskPassphrase(a.org.tutor, "tutor has own words");
+		expect(set?.staffCode).toBe(before.staffCode);
+		await setKioskPassphrase(a.org.tutor, null);
+		expect((await getKioskAccess(a.org.tutor)).staffCode).toBe(before.staffCode);
+	});
+
+	it("are unique within the organisation and shown on Members", async () => {
+		const members = await listMembers(a.org.owner);
+		const ids = members.map((m) => m.staffId);
+		expect(ids.every((id) => /^\d{6}$/.test(id ?? ""))).toBe(true);
+		expect(new Set(ids).size).toBe(ids.length);
+		expect(members.find((m) => m.memberId === a.org.tutor.memberId)?.staffId).toBe(
+			(await getKioskAccess(a.org.tutor)).staffCode,
+		);
 	});
 
 	it("reach devices with each staff member", async () => {
 		const { device: kiosk } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		const { payload } = decodeJws<RosterPayload>((await buildRoster(kiosk)).jws);
-		expect(payload.staff.find((s) => s.memberId === a.org.tutor.memberId)?.staffCode).toBe("TESS01");
+		expect(payload.staff.find((s) => s.memberId === a.org.tutor.memberId)?.staffCode).toBe(
+			(await getKioskAccess(a.org.tutor)).staffCode,
+		);
 	});
 });

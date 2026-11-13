@@ -219,7 +219,7 @@ class RosterService:
             return self._decode_staff(row) if row is not None else None
 
     def staff_by_code(self, code: str) -> StaffRecord | None:
-        """Staff member with this kiosk ID. Codes are compared without case or spaces."""
+        """Staff member with this staff ID. Codes are compared without case or spaces."""
         wanted = normalise_code(code)
         if not wanted:
             return None

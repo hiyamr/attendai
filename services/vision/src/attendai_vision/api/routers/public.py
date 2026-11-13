@@ -174,7 +174,7 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
             runtime.audit.record("kiosk_locked", None, {"reason": "staff_passphrase_failures"})
         if locked_for is not None:
             raise _locked(locked_for)
-        raise ApiError(403, "invalid_passphrase", "That kiosk ID and passphrase don't match.")
+        raise ApiError(403, "invalid_passphrase", "That staff ID and passphrase don't match.")
     runtime.lockouts.record_success(key)
     granted = ROLE_SCOPES.get(staff.role, frozenset({STAFF}))
     scopes = frozenset({KIOSK, *granted})

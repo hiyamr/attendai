@@ -233,7 +233,7 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 			<div className="space-y-1.5">
 				<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff only</h2>
 				<p className="text-muted-foreground text-sm">
-					Enter your kiosk ID and passphrase. You&apos;ll find your ID in AttendAI under Settings, then
+					Enter your staff ID and passphrase. You&apos;ll find your staff ID in AttendAI under Settings, then
 					Profile.
 				</p>
 			</div>
@@ -243,7 +243,7 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 				</p>
 			) : null}
 			<div className="space-y-1.5">
-				<Label htmlFor="staff-code">Kiosk ID</Label>
+				<Label htmlFor="staff-code">Staff ID</Label>
 				<Input
 					id="staff-code"
 					value={staffCode}

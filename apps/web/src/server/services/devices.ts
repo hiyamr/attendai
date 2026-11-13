@@ -12,6 +12,7 @@ import {
 	groupTutor,
 	member,
 	memberKioskPin,
+	memberStaffId,
 	organization,
 	organizationSettings,
 	sessionAttendee,
@@ -57,6 +58,7 @@ import { keyFingerprint, recordSharingKey, rosterFaceSharing, sharingActive } fr
 import { notifyAdmins } from "./notifications";
 import { getSettings } from "./organisation";
 import { ensureMaterialised } from "./sessions";
+import { ensureStaffIds, staffIdFor } from "./staff-ids";
 
 const PAIRING_TTL_MS = 10 * 60_000;
 const RECOVERY_TTL_MS = 30 * 60_000;
@@ -323,17 +325,19 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 				.orderBy(asc(student.id))
 		: [];
 
+	await ensureStaffIds(target.organizationId);
 	const staffRows = await db
 		.select({
 			memberId: member.id,
 			name: user.name,
 			role: member.role,
 			pinVerifier: memberKioskPin.offlineVerifier,
-			staffCode: memberKioskPin.staffCode,
+			staffCode: memberStaffId.staffId,
 		})
 		.from(member)
 		.innerJoin(user, eq(user.id, member.userId))
 		.leftJoin(memberKioskPin, eq(memberKioskPin.memberId, member.id))
+		.leftJoin(memberStaffId, eq(memberStaffId.memberId, member.id))
 		.where(eq(member.organizationId, target.organizationId))
 		.orderBy(asc(member.id));
 	const tutorGroups = await db
@@ -977,88 +981,38 @@ export async function setKioskPassphrase(ctx: MemberContext, passphrase: string 
 	const problem = validateKioskPassphrase(passphrase);
 	if (problem) throw badRequest(problem);
 	const verifier = await hashSecret(passphrase);
-	const existing = await kioskAccess(ctx.memberId);
-	const staffCode = existing?.staffCode ?? (await freeStaffCode(ctx.organizationId));
 	await db
 		.insert(memberKioskPin)
-		.values({
-			memberId: ctx.memberId,
-			organizationId: ctx.organizationId,
-			offlineVerifier: verifier,
-			staffCode,
-		})
+		.values({ memberId: ctx.memberId, organizationId: ctx.organizationId, offlineVerifier: verifier })
 		.onConflictDoUpdate({
 			target: memberKioskPin.memberId,
-			set: { offlineVerifier: verifier, staffCode, version: sql`${memberKioskPin.version} + 1` },
+			set: { offlineVerifier: verifier, version: sql`${memberKioskPin.version} + 1` },
 		});
 	await audit(db, ctx, {
 		action: "member.kiosk_passphrase_set",
 		entityType: "member",
 		entityId: ctx.memberId,
 	});
-	return { staffCode };
-}
-
-export const STAFF_CODE_PATTERN = /^[A-Z0-9]{4,12}$/;
-
-/** A random six-digit kiosk ID nobody else in the organisation uses. */
-async function freeStaffCode(organizationId: string): Promise<string> {
-	for (let attempt = 0; attempt < 30; attempt++) {
-		const code = String(Math.floor(100000 + Math.random() * 900000));
-		const [taken] = await db
-			.select({ id: memberKioskPin.memberId })
-			.from(memberKioskPin)
-			.where(and(eq(memberKioskPin.organizationId, organizationId), eq(memberKioskPin.staffCode, code)));
-		if (!taken) return code;
-	}
-	throw new Error("Could not find a free kiosk ID");
+	return { staffCode: await staffIdFor(ctx.organizationId, ctx.memberId) };
 }
 
 async function kioskAccess(memberId: string) {
 	const [row] = await db
-		.select({ staffCode: memberKioskPin.staffCode, organizationId: memberKioskPin.organizationId })
+		.select({ memberId: memberKioskPin.memberId })
 		.from(memberKioskPin)
 		.where(eq(memberKioskPin.memberId, memberId));
 	return row ?? null;
 }
 
-/** The member's kiosk ID, assigning one if their passphrase was set before IDs existed. */
+/** Whether the member has a kiosk passphrase, and their staff ID, which they always have. */
 export async function getKioskAccess(
 	ctx: MemberContext,
-): Promise<{ hasPassphrase: boolean; staffCode: string | null }> {
-	const row = await kioskAccess(ctx.memberId);
-	if (!row) return { hasPassphrase: false, staffCode: null };
-	if (row.staffCode) return { hasPassphrase: true, staffCode: row.staffCode };
-	const staffCode = await freeStaffCode(ctx.organizationId);
-	await db.update(memberKioskPin).set({ staffCode }).where(eq(memberKioskPin.memberId, ctx.memberId));
-	return { hasPassphrase: true, staffCode };
-}
-
-/** Changes the member's kiosk ID. It must be unique within the organisation. */
-export async function setKioskStaffCode(ctx: MemberContext, raw: string) {
-	const staffCode = raw.trim().toUpperCase();
-	if (!STAFF_CODE_PATTERN.test(staffCode)) {
-		throw badRequest("Use 4 to 12 letters or numbers, with no spaces.", [
-			{ path: "staffCode", message: "Use 4 to 12 letters or numbers, with no spaces." },
-		]);
-	}
-	const row = await kioskAccess(ctx.memberId);
-	if (!row) throw badRequest("Set your kiosk passphrase first.");
-	const [taken] = await db
-		.select({ id: memberKioskPin.memberId })
-		.from(memberKioskPin)
-		.where(
-			and(eq(memberKioskPin.organizationId, ctx.organizationId), eq(memberKioskPin.staffCode, staffCode)),
-		);
-	if (taken && taken.id !== ctx.memberId) {
-		throw conflict("Someone else in your organisation already uses that kiosk ID.");
-	}
-	await db
-		.update(memberKioskPin)
-		.set({ staffCode, version: sql`${memberKioskPin.version} + 1` })
-		.where(eq(memberKioskPin.memberId, ctx.memberId));
-	await audit(db, ctx, { action: "member.kiosk_id_changed", entityType: "member", entityId: ctx.memberId });
-	return { staffCode };
+): Promise<{ hasPassphrase: boolean; staffCode: string }> {
+	const [row, staffCode] = await Promise.all([
+		kioskAccess(ctx.memberId),
+		staffIdFor(ctx.organizationId, ctx.memberId),
+	]);
+	return { hasPassphrase: Boolean(row), staffCode };
 }
 
 export async function hasKioskPassphrase(memberId: string) {

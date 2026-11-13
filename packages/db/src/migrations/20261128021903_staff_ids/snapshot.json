@@ -1,0 +1,306 @@
+{
+  "type": "diff",
+  "version": "9",
+  "dialect": "postgres",
+  "id": "ddfbc789-7c6b-49bb-83a8-d96a7b974d90",
+  "prevIds": [
+    "1d1e4a02-79dd-427b-9a1d-82d09ff68dfa"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "public",
+        "member_staff_id"
+      ],
+      "writes": [
+        "s|tbl|public.member_staff_id",
+        "n|tbl|public.member_staff_id",
+        "e|tbl|public.member_staff_id",
+        "n|rel|public.member_staff_id",
+        "n|type|public.member_staff_id",
+        "n|rel|public.member_staff_id_pkey"
+      ],
+      "reads": [
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "drop_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "member_kiosk_pin",
+        "member_kiosk_pin_staff_code_idx"
+      ],
+      "writes": [
+        "s|idx|public.member_kiosk_pin_staff_code_idx",
+        "n|idx|public.member_kiosk_pin_staff_code_idx",
+        "e|idx|public.member_kiosk_pin_staff_code_idx",
+        "n|rel|public.member_kiosk_pin_staff_code_idx"
+      ],
+      "reads": [
+        "n|tbl|public.member_kiosk_pin",
+        "n|sch|public",
+        "e|col|public.member_kiosk_pin.organization_id",
+        "e|col|public.member_kiosk_pin.staff_code"
+      ],
+      "sharedWrites": [
+        "e|uniqueness|public.member_kiosk_pin.organization_id.staff_code"
+      ]
+    },
+    {
+      "statementType": "drop_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "member_kiosk_pin",
+        "staff_code"
+      ],
+      "writes": [
+        "s|col|public.member_kiosk_pin.staff_code",
+        "n|col|public.member_kiosk_pin.staff_code",
+        "e|col|public.member_kiosk_pin.staff_code"
+      ],
+      "reads": [
+        "n|tbl|public.member_kiosk_pin",
+        "n|sch|public"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "member_staff_id",
+        "member_staff_id_org_idx"
+      ],
+      "writes": [
+        "s|idx|public.member_staff_id_org_idx",
+        "n|idx|public.member_staff_id_org_idx",
+        "e|idx|public.member_staff_id_org_idx",
+        "n|rel|public.member_staff_id_org_idx"
+      ],
+      "reads": [
+        "n|tbl|public.member_staff_id",
+        "n|sch|public",
+        "n|col|public.member_staff_id.organization_id",
+        "n|col|public.member_staff_id.staff_id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "member_staff_id"
+      ],
+      "writes": [
+        "s|fk|public.member_staff_id.member_staff_id_member_id_member_id_fkey",
+        "n|fk|public.member_staff_id.member_staff_id_member_id_member_id_fkey",
+        "e|fk|public.member_staff_id.member_staff_id_member_id_member_id_fkey",
+        "n|con|public.member_staff_id.member_staff_id_member_id_member_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.member_staff_id",
+        "n|sch|public",
+        "n|tbl|public.member",
+        "n|sch|public",
+        "n|col|public.member_staff_id.member_id",
+        "n|col|public.member.id",
+        "e|uniqueness|public.member.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": [
+        "table",
+        "public",
+        "member_staff_id"
+      ],
+      "writes": [
+        "s|fk|public.member_staff_id.member_staff_id_organization_id_organization_id_fkey",
+        "n|fk|public.member_staff_id.member_staff_id_organization_id_organization_id_fkey",
+        "e|fk|public.member_staff_id.member_staff_id_organization_id_organization_id_fkey",
+        "n|con|public.member_staff_id.member_staff_id_organization_id_organization_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.member_staff_id",
+        "n|sch|public",
+        "n|tbl|public.organization",
+        "n|sch|public",
+        "n|col|public.member_staff_id.organization_id",
+        "n|col|public.organization.id",
+        "e|uniqueness|public.organization.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "member_staff_id",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "member_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "organization_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "staff_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "member_staff_id_org_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "organization_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          },
+          {
+            "value": "staff_id",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "concurrently": false,
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "member_staff_id_member_id_member_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "member_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "member",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "member_staff_id_organization_id_organization_id_fkey",
+        "nameExplicit": false,
+        "columns": [
+          "organization_id"
+        ],
+        "schemaTo": "public",
+        "tableTo": "organization",
+        "columnsTo": [
+          "id"
+        ],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "member_staff_id",
+        "name": "member_staff_id_pkey",
+        "columns": [
+          "member_id"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "drop",
+      "key": "columns\u0000[\"public\",\"member_kiosk_pin\",\"staff_code\"]"
+    },
+    {
+      "op": "drop",
+      "key": "indexes\u0000[\"public\",\"member_kiosk_pin_staff_code_idx\"]"
+    }
+  ]
+}

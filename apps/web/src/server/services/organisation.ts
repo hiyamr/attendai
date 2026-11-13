@@ -6,6 +6,7 @@ import {
 	groupTutor,
 	invitation,
 	member,
+	memberStaffId,
 	organization,
 	organizationSettings,
 	student,
@@ -22,6 +23,7 @@ import { db } from "@/services";
 import { audit } from "../audit";
 import { assertCan, isOrganisationWide, type MemberContext } from "../context";
 import { badRequest, notFound } from "../http";
+import { ensureStaffIds } from "./staff-ids";
 
 export type OrganisationSettings = typeof organizationSettings.$inferSelect;
 
@@ -159,6 +161,7 @@ export async function listMemberships(userId: string) {
 }
 
 export async function listMembers(ctx: MemberContext) {
+	await ensureStaffIds(ctx.organizationId);
 	const rows = await db
 		.select({
 			memberId: member.id,
@@ -167,9 +170,11 @@ export async function listMembers(ctx: MemberContext) {
 			email: user.email,
 			role: member.role,
 			joinedAt: member.createdAt,
+			staffId: memberStaffId.staffId,
 		})
 		.from(member)
 		.innerJoin(user, eq(member.userId, user.id))
+		.leftJoin(memberStaffId, eq(memberStaffId.memberId, member.id))
 		.where(eq(member.organizationId, ctx.organizationId))
 		.orderBy(user.name);
 	const memberIds = rows.map((row) => row.memberId);
