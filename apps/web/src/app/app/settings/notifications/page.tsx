@@ -1,9 +1,8 @@
 import { hasOrganisationWideAccess } from "@attendai/shared/permissions";
 import type { Metadata } from "next";
 
-import { ENV } from "@/env.server";
 import { getMemberContext } from "@/server/context";
-import { emailDelivery } from "@/server/email";
+import { deliveryFor } from "@/server/services/mail-settings";
 import { getPreferences } from "@/server/services/organisation";
 
 import { InfoNote, SettingsHeading } from "../_components/settings-ui";
@@ -24,7 +23,7 @@ export default async function NotificationsPage() {
 			/>
 			{hasOrganisationWideAccess(ctx.role) && prefs ? (
 				<NotificationsForm
-					delivery={emailDelivery(ENV)}
+					delivery={await deliveryFor(ctx.organizationId)}
 					initial={{
 						emailReviewQueue: prefs.emailReviewQueue,
 						emailDeviceChanges: prefs.emailDeviceChanges,

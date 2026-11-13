@@ -783,3 +783,30 @@ export const faceKeyWrap = pgTable(
 		index("face_key_wrap_device_idx").on(t.deviceId),
 	],
 );
+
+/**
+ * The organisation's own outgoing mail server. Invitations, consent links and notifications for
+ * the organisation are sent through it when it's switched on. The password is encrypted with a
+ * key derived from the server secret and never sent back to the browser.
+ */
+export const organizationMailSettings = pgTable("organization_mail_settings", {
+	organizationId: text("organization_id")
+		.primaryKey()
+		.references(() => organization.id, { onDelete: "cascade" }),
+	enabled: boolean("enabled").notNull().default(false),
+	host: text("host").notNull(),
+	port: integer("port").notNull().default(587),
+	security: text("security", { enum: ["starttls", "tls", "none"] })
+		.notNull()
+		.default("starttls"),
+	username: text("username"),
+	passwordNonce: text("password_nonce"),
+	passwordCiphertext: text("password_ciphertext"),
+	fromName: text("from_name"),
+	fromAddress: text("from_address").notNull(),
+	replyTo: text("reply_to"),
+	lastTestAt: tstz("last_test_at"),
+	lastTestError: text("last_test_error"),
+	updatedBy: text("updated_by").references(() => user.id, { onDelete: "set null" }),
+	updatedAt: updatedAt(),
+});

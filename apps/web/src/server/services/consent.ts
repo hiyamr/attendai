@@ -76,6 +76,7 @@ export async function createConsentLink(
 			to: row.email,
 			subject: `${orgName}: would you like to check in by face?`,
 			category: "consent_request",
+			organizationId: ctx.organizationId,
 			text: `${orgName} has asked whether you'd like to use face check-in on their attendance kiosk. It's optional, and your PIN always works too.\n\nRead what it involves and choose here:\n${url}\n\nThe link works for ${CONSENT_LINK_DAYS} days.`,
 			html: brandedEmail(
 				theme,

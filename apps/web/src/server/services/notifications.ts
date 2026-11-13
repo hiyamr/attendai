@@ -47,7 +47,8 @@ export async function notifyAdmins(
 			await sendEmail({
 				to: recipient.email,
 				subject: message.title,
-				category: "email_verification",
+				category: "notification",
+				organizationId,
 				text: `${message.title}\n\n${message.body ?? ""}\n\n${link}`,
 				html: `<p>${escapeHtml(message.title)}</p><p>${escapeHtml(message.body ?? "")}</p><p><a href="${link}">Open AttendAI</a></p>`,
 			}).catch(() => undefined);

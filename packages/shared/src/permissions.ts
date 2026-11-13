@@ -115,6 +115,7 @@ export const PAGE_ACCESS: { prefix: string; permission: Permission }[] = [
 	{ prefix: "/app/settings/organisation", permission: "organisation.update" },
 	{ prefix: "/app/settings/branding", permission: "settings.manage" },
 	{ prefix: "/app/settings/members", permission: "members.manage" },
+	{ prefix: "/app/settings/email", permission: "settings.manage" },
 	{ prefix: "/app/settings/attendance", permission: "settings.manage" },
 	{ prefix: "/app/settings/privacy", permission: "settings.manage" },
 	{ prefix: "/app/settings/retention", permission: "retention.manage" },

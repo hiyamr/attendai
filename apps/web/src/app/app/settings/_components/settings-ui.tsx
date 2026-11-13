@@ -102,11 +102,11 @@ export function SaveActions({
 	);
 }
 
-export type EmailDeliveryMode = "smtp" | "development_mailbox" | "unavailable";
+export type EmailDeliveryMode = "organisation" | "smtp" | "development_mailbox" | "unavailable";
 
 /** Explains where emails go, so nobody waits for a message that is never sent. */
 export function EmailDeliveryNote({ delivery, subject }: { delivery: EmailDeliveryMode; subject: string }) {
-	if (delivery === "smtp") return null;
+	if (delivery === "smtp" || delivery === "organisation") return null;
 	if (delivery === "development_mailbox") {
 		return (
 			<InfoNote>

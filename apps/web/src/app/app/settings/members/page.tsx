@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 
 import { ENV } from "@/env.server";
 import { requirePage } from "@/server/context";
-import { emailDelivery } from "@/server/email";
 import { groupOptions } from "@/server/services/groups";
+import { deliveryFor } from "@/server/services/mail-settings";
 import { listInvitations, listMembers } from "@/server/services/organisation";
 
 import { ReadOnlyNote, SettingsHeading } from "../_components/settings-ui";
@@ -37,7 +37,7 @@ export default async function MembersPage() {
 				canManage={canManage}
 				currentMemberId={ctx.memberId}
 				viewerRole={ctx.role}
-				delivery={emailDelivery(ENV)}
+				delivery={await deliveryFor(ctx.organizationId)}
 				baseUrl={ENV.BETTER_AUTH_URL}
 			/>
 		</div>

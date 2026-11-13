@@ -16,6 +16,7 @@ export default async function SettingsLayout({ children }: { children: React.Rea
 		{ href: "/app/settings/branding", label: "Branding" },
 		{ href: "/app/settings/members", label: "Members" },
 		{ href: "/app/settings/attendance", label: "Attendance rules" },
+		{ href: "/app/settings/email", label: "Email" },
 		{ href: "/app/settings/notifications", label: "Notifications" },
 		{ href: "/app/settings/appearance", label: "Appearance" },
 		{ href: "/app/settings/privacy", label: "Privacy and consent" },

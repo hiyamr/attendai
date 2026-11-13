@@ -17,7 +17,15 @@ export type AuthEmail = {
 	subject: string;
 	text: string;
 	html: string;
-	category: "password_reset" | "invitation" | "email_verification" | "consent_request";
+	category:
+		| "password_reset"
+		| "invitation"
+		| "email_verification"
+		| "consent_request"
+		| "notification"
+		| "test";
+	/** Sent on behalf of this organisation, through its own mail server when it has one. */
+	organizationId?: string;
 };
 
 export type AuthDependencies = {
@@ -111,6 +119,7 @@ export function createAuth(env: AuthConfig, database: Database, deps: AuthDepend
 						to: email,
 						subject: `${inviter.user.name} invited you to ${org.name} on ${appName}`,
 						category: "invitation",
+						organizationId: org.id,
 						text: `${inviter.user.name} has invited you to join ${org.name} as ${role === "admin" ? "an administrator" : `a ${role}`}.\n\nAccept the invitation: ${url}\n\nThe invitation expires in 7 days.`,
 						html: emailHtml(
 							"You have been invited",
