@@ -79,6 +79,8 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 	const [pending, setPending] = useState(false);
 	const [testing, setTesting] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// Missing fields are only flagged once someone tries to save, not while they're still typing.
+	const [attempted, setAttempted] = useState(false);
 	const [test, setTest] = useState<{ ok: boolean; error: string | null; at: string } | null>(
 		initial.lastTestAt
 			? { ok: !initial.lastTestError, error: initial.lastTestError, at: initial.lastTestAt }
@@ -105,7 +107,15 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 
 	async function save(event: React.FormEvent) {
 		event.preventDefault();
-		if (!dirty || invalid) return;
+		if (!dirty) return;
+		if (invalid) {
+			setAttempted(true);
+			setError(
+				`Fill in ${[problems.host && "the SMTP server", problems.port && "a valid port", problems.fromAddress && "the from address", problems.replyTo && "a valid reply-to address"].filter(Boolean).join(", ")} before saving.`,
+			);
+			return;
+		}
+		setAttempted(false);
 		setPending(true);
 		setError(null);
 		try {
@@ -166,7 +176,6 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 					<SaveActions
 						dirty={dirty}
 						pending={pending}
-						disabled={invalid}
 						onDiscard={() => setValues(base)}
 						form="mail-settings"
 					/>
@@ -200,7 +209,7 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 							placeholder="smtp.example.com"
 							autoComplete="off"
 							spellCheck={false}
-							error={values.host && problems.host ? problems.host : undefined}
+							error={(attempted || values.host) && problems.host ? problems.host : undefined}
 						/>
 						<TextField
 							label="Port"
@@ -272,6 +281,11 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 						/>
 					</div>
 				</div>
+				{error ? (
+					<div className="mt-4">
+						<FormAlert>{error}</FormAlert>
+					</div>
+				) : null}
 			</Panel>
 
 			<Panel title="Sender" description="How your emails appear in people's inboxes.">
@@ -289,7 +303,9 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 						value={values.fromAddress}
 						onChange={(e) => set("fromAddress", e.target.value)}
 						placeholder="attendance@example.com"
-						error={values.fromAddress && problems.fromAddress ? problems.fromAddress : undefined}
+						error={
+							(attempted || values.fromAddress) && problems.fromAddress ? problems.fromAddress : undefined
+						}
 						hint="Your provider has to allow sending from this address."
 					/>
 					<TextField
@@ -302,11 +318,6 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 						hint="Where replies go, if not the from address."
 					/>
 				</div>
-				{error ? (
-					<div className="mt-4">
-						<FormAlert>{error}</FormAlert>
-					</div>
-				) : null}
 			</Panel>
 
 			<Panel
