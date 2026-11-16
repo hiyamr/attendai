@@ -7,7 +7,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { forwardRef, useId, useState } from "react";
 
 type FieldProps = React.ComponentProps<"input"> & {
-	label: string;
+	label: React.ReactNode;
 	error?: string;
 	hint?: React.ReactNode;
 	labelAction?: React.ReactNode;

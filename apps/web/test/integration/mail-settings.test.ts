@@ -10,6 +10,7 @@ import {
 	getMailSettings,
 	type MailSettingsInput,
 	sendTestEmail,
+	setMailEnabled,
 	updateMailSettings,
 } from "@/server/services/mail-settings";
 import { db, sendEmail } from "@/services";
@@ -156,7 +157,10 @@ describe("organisation mail settings", () => {
 	});
 
 	it("aren't used while switched off", async () => {
-		await updateMailSettings(org.admin, settings({ enabled: false }));
+		await setMailEnabled(org.admin, false);
+		// Saving the details afterwards leaves the switch where it is.
+		await updateMailSettings(org.admin, { ...settings(), enabled: undefined });
+		expect((await getMailSettings(org.admin)).enabled).toBe(false);
 		const before = received.length;
 		await sendEmail({
 			to: "someone@example.test",
@@ -167,6 +171,19 @@ describe("organisation mail settings", () => {
 			organizationId: org.organizationId,
 		});
 		expect(received.length).toBe(before);
+	});
+
+	it("send the test to another address when asked", async () => {
+		await setMailEnabled(org.admin, true);
+		const result = await sendTestEmail(org.admin, "it-team@lima.example");
+		expect(result).toMatchObject({ ok: true, sentTo: "it-team@lima.example" });
+		expect(received.at(-1)?.to.join()).toContain("it-team@lima.example");
+		await expectCode(setMailEnabled(org.tutor, false), "forbidden");
+	});
+
+	it("can't be switched on before they're saved", async () => {
+		const fresh = await createOrganisation("Mike");
+		await expectCode(setMailEnabled(fresh.owner, true), "bad_request");
 	});
 
 	it("recognise private addresses", () => {

@@ -26,7 +26,8 @@ const hostname = z
 	.regex(/^[A-Za-z0-9.-]+$|^\[?[0-9A-Fa-f:.]+\]?$/, "Enter a host name such as smtp.example.com.");
 
 export const mailSettingsSchema = z.object({
-	enabled: z.boolean(),
+	/** Leave out to keep it as it is. The switch on the page sets it on its own with setMailEnabled. */
+	enabled: z.boolean().optional(),
 	host: hostname,
 	port: z.number().int().min(1).max(65535),
 	security: z.enum(["starttls", "tls", "none"]),
@@ -134,7 +135,7 @@ export async function updateMailSettings(ctx: MemberContext, input: MailSettings
 		secret = { passwordNonce: sealed.nonce, passwordCiphertext: sealed.ciphertext };
 	}
 	const values = {
-		enabled: input.enabled,
+		enabled: input.enabled ?? existing?.enabled ?? false,
 		host: input.host,
 		port: input.port,
 		security: input.security,
@@ -155,13 +156,38 @@ export async function updateMailSettings(ctx: MemberContext, input: MailSettings
 			action: "mail_settings.updated",
 			entityType: "organisation",
 			entityId: ctx.organizationId,
-			metadata: { enabled: input.enabled, host: input.host, passwordChanged: input.password !== undefined },
+			metadata: { host: input.host, passwordChanged: input.password !== undefined },
 		});
 	});
 }
 
 /** Sends a test email to the person asking, through the saved settings, and records the result. */
-export async function sendTestEmail(ctx: MemberContext) {
+/** Starts or stops sending the organisation's emails through its saved server. */
+export async function setMailEnabled(ctx: MemberContext, enabled: boolean) {
+	assertCan(ctx, "settings.manage");
+	const [row] = await db
+		.select({ enabled: organizationMailSettings.enabled })
+		.from(organizationMailSettings)
+		.where(eq(organizationMailSettings.organizationId, ctx.organizationId));
+	if (!row) throw badRequest("Save your mail server details first.");
+	if (row.enabled === enabled) return;
+	await db.transaction(async (tx) => {
+		await tx
+			.update(organizationMailSettings)
+			.set({ enabled, updatedBy: ctx.userId, updatedAt: new Date() })
+			.where(eq(organizationMailSettings.organizationId, ctx.organizationId));
+		await audit(tx, ctx, {
+			action: enabled ? "mail_settings.enabled" : "mail_settings.disabled",
+			entityType: "organisation",
+			entityId: ctx.organizationId,
+		});
+	});
+}
+
+export const testEmailSchema = z.object({ to: z.email("Enter the address to send the test to.").optional() });
+
+/** Sends a test email through the saved settings, to the given address or the person asking. */
+export async function sendTestEmail(ctx: MemberContext, to: string = ctx.userEmail) {
 	assertCan(ctx, "settings.manage");
 	const [server] = await db
 		.select()
@@ -176,7 +202,7 @@ export async function sendTestEmail(ctx: MemberContext) {
 			await transport.sendMail({
 				from: organisationFrom(server),
 				replyTo: server.replyTo ?? undefined,
-				to: ctx.userEmail,
+				to,
 				subject: "AttendAI test email",
 				text: "This is a test email from your organisation's mail settings in AttendAI. If you can read this, invitations, consent links and notifications will be sent this way.",
 				html: "<p>This is a test email from your organisation's mail settings in AttendAI.</p><p>If you can read this, invitations, consent links and notifications will be sent this way.</p>",
@@ -197,7 +223,7 @@ export async function sendTestEmail(ctx: MemberContext) {
 		entityId: ctx.organizationId,
 		metadata: { ok: error === null },
 	});
-	return { ok: error === null, error, sentTo: ctx.userEmail };
+	return { ok: error === null, error, sentTo: to };
 }
 
 /** How this organisation's emails are delivered right now. */
