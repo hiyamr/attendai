@@ -195,6 +195,12 @@ describe("organisation mail settings", () => {
 			"169.254.1.1",
 			"::1",
 			"fd00::1",
+			// Other spellings of loopback and private addresses.
+			"0:0:0:0:0:0:0:1",
+			"0::1",
+			"::ffff:7f00:1",
+			"::ffff:a00:1",
+			"::ffff:192.168.0.1",
 		]) {
 			expect(isPrivateAddress(address)).toBe(true);
 		}

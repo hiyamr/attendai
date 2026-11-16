@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { BlockList, isIP } from "node:net";
 
 import type { AuthEmail } from "@attendai/auth";
 import type { Database } from "@attendai/db";
@@ -56,47 +56,60 @@ export function decryptMailSecret(
 
 export type OrganisationMailServer = typeof organizationMailSettings.$inferSelect;
 
-/** Private and loopback addresses, which an organisation's mail server mustn't point at in production. */
+// Loopback, private, link-local, shared, multicast and reserved ranges. BlockList also matches
+// long-form and IPv4-mapped IPv6 spellings such as 0:0:0:0:0:0:0:1 and ::ffff:7f00:1.
+const BLOCKED = new BlockList();
+for (const [network, prefix] of [
+	["0.0.0.0", 8],
+	["10.0.0.0", 8],
+	["100.64.0.0", 10],
+	["127.0.0.0", 8],
+	["169.254.0.0", 16],
+	["172.16.0.0", 12],
+	["192.0.0.0", 24],
+	["192.168.0.0", 16],
+	["198.18.0.0", 15],
+	["224.0.0.0", 3],
+] as const) {
+	BLOCKED.addSubnet(network, prefix, "ipv4");
+}
+for (const [network, prefix] of [
+	["::", 127],
+	["64:ff9b::", 96],
+	["fc00::", 7],
+	["fe80::", 10],
+	["ff00::", 8],
+] as const) {
+	BLOCKED.addSubnet(network, prefix, "ipv6");
+}
+
+/** Addresses an organisation's mail server mustn't point at in production. */
 export function isPrivateAddress(address: string): boolean {
-	if (isIP(address) === 4) {
-		const [a = 0, b = 0] = address.split(".").map(Number);
-		return (
-			a === 10 ||
-			a === 127 ||
-			a === 0 ||
-			(a === 169 && b === 254) ||
-			(a === 172 && b >= 16 && b <= 31) ||
-			(a === 192 && b === 168) ||
-			(a === 100 && b >= 64 && b <= 127)
-		);
-	}
-	if (isIP(address) === 6) {
-		const lower = address.toLowerCase();
-		if (lower.startsWith("::ffff:")) return isPrivateAddress(lower.slice(7));
-		return (
-			lower === "::1" ||
-			lower === "::" ||
-			lower.startsWith("fc") ||
-			lower.startsWith("fd") ||
-			lower.startsWith("fe80")
-		);
-	}
-	return false;
+	const family = isIP(address);
+	return family !== 0 && BLOCKED.check(address, family === 6 ? "ipv6" : "ipv4");
 }
 
 /**
- * In production an organisation's mail server must be on the public internet, so the setting
- * can't be used to reach services inside the network AttendAI runs in.
+ * The address to connect to for an organisation's mail server. In production it must be on the
+ * public internet, so the setting can't reach services inside the network AttendAI runs in, and
+ * the connection goes to the address that was checked, so a second DNS answer can't change it.
  */
-export async function assertPublicMailHost(config: EmailConfig, host: string) {
-	if (config.NODE_ENV !== "production") return;
-	const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true });
-	if (addresses.length === 0 || addresses.some((a) => isPrivateAddress(a.address))) {
+export async function resolveMailHost(config: EmailConfig, host: string): Promise<string> {
+	const bare = host.replace(/^\[|\]$/g, "");
+	if (config.NODE_ENV !== "production") return bare;
+	const addresses = isIP(bare) ? [{ address: bare }] : await lookup(bare, { all: true });
+	const first = addresses[0];
+	if (!first || addresses.some((a) => isPrivateAddress(a.address))) {
 		throw new Error("That mail server address points inside a private network.");
 	}
+	return first.address;
 }
 
-export function organisationTransport(config: EmailConfig, server: OrganisationMailServer): Transporter {
+export function organisationTransport(
+	config: EmailConfig,
+	server: OrganisationMailServer,
+	address: string,
+): Transporter {
 	const password =
 		server.passwordNonce && server.passwordCiphertext && config.BETTER_AUTH_SECRET
 			? decryptMailSecret(
@@ -107,13 +120,14 @@ export function organisationTransport(config: EmailConfig, server: OrganisationM
 				)
 			: undefined;
 	return createTransport({
-		host: server.host,
+		host: address,
 		port: server.port,
 		secure: server.security === "tls",
 		requireTLS: server.security === "starttls",
 		ignoreTLS: server.security === "none",
 		auth: server.username ? { user: server.username, pass: password ?? "" } : undefined,
-		tls: { minVersion: "TLSv1.2" },
+		// Certificates are checked against the host name even though we connect by address.
+		tls: { minVersion: "TLSv1.2", ...(isIP(address) && !isIP(server.host) && { servername: server.host }) },
 		connectionTimeout: 10_000,
 		greetingTimeout: 10_000,
 		socketTimeout: 20_000,
@@ -127,7 +141,7 @@ export function organisationFrom(server: OrganisationMailServer) {
 
 export function createMailer(config: EmailConfig, database: Database) {
 	let transport: Transporter | null = null;
-	const organisationTransports = new Map<string, { stamp: number; transport: Transporter }>();
+	const organisationTransports = new Map<string, { stamp: string; transport: Transporter }>();
 	const from = config.EMAIL_FROM || "AttendAI <no-reply@attendai.local>";
 
 	async function organisationServer(organizationId: string) {
@@ -141,11 +155,12 @@ export function createMailer(config: EmailConfig, database: Database) {
 	return async function sendEmail(email: AuthEmail): Promise<void> {
 		const server = email.organizationId ? await organisationServer(email.organizationId) : null;
 		if (server) {
-			await assertPublicMailHost(config, server.host);
-			const stamp = server.updatedAt.getTime();
+			const address = await resolveMailHost(config, server.host);
+			const stamp = `${server.updatedAt.getTime()}:${address}`;
 			let cached = organisationTransports.get(server.organizationId);
 			if (!cached || cached.stamp !== stamp) {
-				cached = { stamp, transport: organisationTransport(config, server) };
+				cached?.transport.close();
+				cached = { stamp, transport: organisationTransport(config, server, address) };
 				organisationTransports.set(server.organizationId, cached);
 			}
 			await cached.transport.sendMail({

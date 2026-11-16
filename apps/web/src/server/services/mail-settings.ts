@@ -8,11 +8,11 @@ import { db } from "@/services";
 import { audit } from "../audit";
 import { assertCan, type MemberContext } from "../context";
 import {
-	assertPublicMailHost,
 	emailDelivery,
 	encryptMailSecret,
 	organisationFrom,
 	organisationTransport,
+	resolveMailHost,
 } from "../email";
 import { badRequest } from "../http";
 
@@ -116,7 +116,7 @@ export async function updateMailSettings(ctx: MemberContext, input: MailSettings
 		throw badRequest("Use one of the standard mail ports: 25, 465, 587 or 2525.");
 	}
 	try {
-		await assertPublicMailHost(ENV, input.host);
+		await resolveMailHost(ENV, input.host);
 	} catch (caught) {
 		throw badRequest(errorText(caught));
 	}
@@ -196,8 +196,7 @@ export async function sendTestEmail(ctx: MemberContext, to: string = ctx.userEma
 	if (!server) throw badRequest("Save your mail server settings first.");
 	let error: string | null = null;
 	try {
-		await assertPublicMailHost(ENV, server.host);
-		const transport = organisationTransport(ENV, server);
+		const transport = organisationTransport(ENV, server, await resolveMailHost(ENV, server.host));
 		try {
 			await transport.sendMail({
 				from: organisationFrom(server),
