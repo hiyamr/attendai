@@ -156,7 +156,8 @@ export async function listStudents(ctx: MemberContext, query: z.infer<typeof stu
 		})
 		.from(student)
 		.where(and(...where))
-		.orderBy(...order)
+		// The id makes the order total, so two students with the same name aren't repeated or skipped across pages.
+		.orderBy(...order, student.id)
 		.limit(query.sort === "attendance" ? 2000 : query.pageSize)
 		.offset(query.sort === "attendance" ? 0 : (query.page - 1) * query.pageSize);
 
@@ -321,7 +322,7 @@ export async function getStudent(ctx: MemberContext, studentId: string) {
 	};
 }
 
-async function syncGroups(ctx: MemberContext, studentId: string, groupIds: string[]) {
+async function syncGroups(ctx: MemberContext, studentId: string, groupIds: string[], refresh = true) {
 	for (const groupId of groupIds) await assertGroupAccess(ctx, groupId);
 	const current = await db
 		.select({ id: groupMember.id, groupId: groupMember.groupId })
@@ -354,12 +355,18 @@ async function syncGroups(ctx: MemberContext, studentId: string, groupIds: strin
 				),
 			);
 	}
+	if (!refresh) return;
 	for (const groupId of [...toAdd, ...toRemove.map((m) => m.groupId)]) {
 		await refreshUpcomingAttendees(ctx.organizationId, groupId);
 	}
 }
 
-export async function createStudent(ctx: MemberContext, input: StudentInput) {
+/** `refreshAttendees: false` lets a bulk import refresh session attendees once at the end. */
+export async function createStudent(
+	ctx: MemberContext,
+	input: StudentInput,
+	options: { refreshAttendees?: boolean } = {},
+) {
 	assertCan(ctx, "students.write");
 	const groups = await accessibleGroupIds(ctx);
 	if (groups && !(input.groupIds ?? []).some((id) => groups.includes(id))) {
@@ -383,7 +390,9 @@ export async function createStudent(ctx: MemberContext, input: StudentInput) {
 		})
 		.returning();
 	if (!created) throw new Error("Student was not created");
-	if (input.groupIds?.length) await syncGroups(ctx, created.id, input.groupIds);
+	if (input.groupIds?.length) {
+		await syncGroups(ctx, created.id, input.groupIds, options.refreshAttendees ?? true);
+	}
 	await audit(db, ctx, { action: "student.created", entityType: "student", entityId: created.id });
 	return created;
 }
@@ -669,16 +678,21 @@ export async function importStudents(
 	let imported = 0;
 	for (const row of valid) {
 		if (!row.data) continue;
-		await createStudent(ctx, {
-			givenName: row.data.given_name,
-			familyName: row.data.family_name,
-			code: row.data.code || undefined,
-			email: row.data.email || undefined,
-			notes: row.data.notes || undefined,
-			groupIds: input.groupId ? [input.groupId] : undefined,
-		});
+		await createStudent(
+			ctx,
+			{
+				givenName: row.data.given_name,
+				familyName: row.data.family_name,
+				code: row.data.code || undefined,
+				email: row.data.email || undefined,
+				notes: row.data.notes || undefined,
+				groupIds: input.groupId ? [input.groupId] : undefined,
+			},
+			{ refreshAttendees: false },
+		);
 		imported += 1;
 	}
+	if (input.groupId && imported) await refreshUpcomingAttendees(ctx.organizationId, input.groupId);
 	await audit(db, ctx, { action: "students.imported", entityType: "student", metadata: { count: imported } });
 	return { total: rows.length, valid: valid.length, rows: [], imported };
 }

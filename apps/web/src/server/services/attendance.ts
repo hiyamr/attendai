@@ -240,7 +240,8 @@ export async function attendanceHistory(ctx: MemberContext, query: z.infer<typeo
 		.where(and(...where));
 
 	const items = await base
-		.orderBy(desc(classSession.startsAt), student.familyName)
+		// Session and student ids make the order total, so paging never repeats or skips a row.
+		.orderBy(desc(classSession.startsAt), classSession.id, student.familyName, student.id)
 		.limit(query.pageSize)
 		.offset((query.page - 1) * query.pageSize);
 	return { items, total: countRow?.total ?? 0, page: query.page, pageSize: query.pageSize };
@@ -252,10 +253,10 @@ export async function attendanceCsv(
 	timezone: string,
 ) {
 	const rows: Awaited<ReturnType<typeof attendanceHistory>>["items"] = [];
-	for (let page = 1; page <= 100; page++) {
+	for (let page = 1; ; page++) {
 		const chunk = await attendanceHistory(ctx, { ...query, page, pageSize: 200 });
 		rows.push(...chunk.items);
-		if (rows.length >= chunk.total) break;
+		if (chunk.items.length === 0 || rows.length >= chunk.total) break;
 	}
 	const fmt = new Intl.DateTimeFormat("en-GB", {
 		timeZone: timezone,

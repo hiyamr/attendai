@@ -85,6 +85,43 @@ async function activeGroupStudents(executor: Executor, organizationId: string, g
 }
 
 /**
+ * Adds the group's current students to these sessions in one statement, so the number of query
+ * parameters doesn't grow with sessions times students (Postgres allows 65,535).
+ */
+async function addGroupAttendees(
+	executor: Executor,
+	organizationId: string,
+	groupId: string,
+	sessionIds: string[],
+) {
+	if (sessionIds.length === 0) return;
+	await executor
+		.insert(sessionAttendee)
+		.select((qb) =>
+			qb
+				.select({
+					organizationId: classSession.organizationId,
+					sessionId: classSession.id,
+					studentId: groupMember.studentId,
+					source: sql<"group">`'group'`.as("source"),
+					addedAt: sql<Date>`now()`.as("added_at"),
+				})
+				.from(classSession)
+				.innerJoin(
+					groupMember,
+					and(
+						eq(groupMember.organizationId, organizationId),
+						eq(groupMember.groupId, groupId),
+						isNull(groupMember.leftAt),
+					),
+				)
+				.innerJoin(student, and(eq(student.id, groupMember.studentId), isNull(student.archivedAt)))
+				.where(and(eq(classSession.organizationId, organizationId), inArray(classSession.id, sessionIds))),
+		)
+		.onConflictDoNothing();
+}
+
+/**
  * Re-syncs expected attendees for a group's sessions that have not started yet,
  * so membership changes apply to the future without rewriting history.
  */
@@ -117,16 +154,7 @@ export async function refreshUpcomingAttendees(
 				students.length ? notInArray(sessionAttendee.studentId, students) : sql`true`,
 			),
 		);
-	if (students.length) {
-		await executor
-			.insert(sessionAttendee)
-			.values(
-				sessionIds.flatMap((sessionId) =>
-					students.map((studentId) => ({ organizationId, sessionId, studentId, source: "group" as const })),
-				),
-			)
-			.onConflictDoNothing();
-	}
+	await addGroupAttendees(executor, organizationId, groupId, sessionIds);
 }
 
 export async function materialiseSchedule(
@@ -186,24 +214,12 @@ export async function materialiseSchedule(
 			.onConflictDoNothing({ target: [classSession.scheduleId, classSession.occurrenceDate] })
 			.returning({ id: classSession.id });
 		created = inserted.length;
-		if (inserted.length) {
-			const students = await activeGroupStudents(executor, organizationId, rule.groupId);
-			if (students.length) {
-				await executor
-					.insert(sessionAttendee)
-					.values(
-						inserted.flatMap((s) =>
-							students.map((studentId) => ({
-								organizationId,
-								sessionId: s.id,
-								studentId,
-								source: "group" as const,
-							})),
-						),
-					)
-					.onConflictDoNothing();
-			}
-		}
+		await addGroupAttendees(
+			executor,
+			organizationId,
+			rule.groupId,
+			inserted.map((s) => s.id),
+		);
 	}
 	await executor.update(schedule).set({ materialisedUntil: to }).where(eq(schedule.id, rule.id));
 	return created;
@@ -215,6 +231,8 @@ export async function ensureMaterialised(organizationId: string) {
 	const due = await db
 		.select({ id: schedule.id })
 		.from(schedule)
+		// Archived groups keep their timetables for a restore, but get no new sessions.
+		.innerJoin(group, and(eq(group.id, schedule.groupId), isNull(group.archivedAt)))
 		.where(
 			and(
 				eq(schedule.organizationId, organizationId),
@@ -222,7 +240,8 @@ export async function ensureMaterialised(organizationId: string) {
 				or(isNull(schedule.materialisedUntil), lt(schedule.materialisedUntil, threshold)),
 			),
 		);
-	for (const rule of due) await materialiseSchedule(rule.id, organizationId);
+	// One transaction per timetable: sessions are never left without their expected students.
+	for (const rule of due) await db.transaction((tx) => materialiseSchedule(rule.id, organizationId, tx));
 }
 
 /**
