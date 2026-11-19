@@ -11,15 +11,12 @@ import { z } from "zod";
 
 import { FormAlert, TextField } from "@/components/auth/form-bits";
 import { authClient } from "@/lib/auth-client";
+import { safeNext } from "@/lib/safe-next";
 
 const schema = z.object({
 	email: z.email("Enter the email address you registered with."),
 	password: z.string().min(1, "Enter your password."),
 });
-
-function safeNext(value: string | null) {
-	return value?.startsWith("/") && !value.startsWith("//") ? value : "/app";
-}
 
 export function SignInForm() {
 	const router = useRouter();
@@ -55,7 +52,7 @@ export function SignInForm() {
 						);
 						return;
 					}
-					router.push(safeNext(params.get("next")) as never);
+					router.push(safeNext(params.get("next"), window.location.origin) as never);
 					router.refresh();
 				})}
 			>
