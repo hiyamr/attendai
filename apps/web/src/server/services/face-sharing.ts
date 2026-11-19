@@ -87,8 +87,10 @@ export async function rosterFaceSharing(
 	target: AuthenticatedDevice,
 	settings: OrganisationSettings,
 	studentIds: string[],
+	options: { withCiphertext?: boolean } = {},
 ): Promise<RosterFaceSharing> {
 	if (!sharingActive(settings) || !approved(target)) return DISABLED;
+	const withCiphertext = options.withCiphertext ?? true;
 	const recipients = (await approvedDevices(target.organizationId)).map((d) => ({
 		deviceId: d.id,
 		publicKey: d.publicKey as string,
@@ -100,7 +102,7 @@ export async function rosterFaceSharing(
 					studentId: faceTemplateBlob.studentId,
 					version: faceTemplateBlob.version,
 					nonce: faceTemplateBlob.nonce,
-					ciphertext: faceTemplateBlob.ciphertext,
+					ciphertext: withCiphertext ? faceTemplateBlob.ciphertext : sql<string>`''`,
 					ephemeral: faceKeyWrap.ephemeral,
 					sealed: faceKeyWrap.sealed,
 				})

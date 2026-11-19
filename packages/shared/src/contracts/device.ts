@@ -203,6 +203,8 @@ export type RosterPayload = {
 	students: RosterStudent[];
 	staff: RosterStaff[];
 	revokedGrantIds: string[];
+	/** Students enrolled on this kiosk who are now archived or without consent: it deletes their face data. */
+	removedStudentIds: string[];
 	faceSharing: RosterFaceSharing;
 };
 

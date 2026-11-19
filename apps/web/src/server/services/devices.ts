@@ -52,6 +52,7 @@ import {
 	signJws,
 } from "../crypto";
 import { AppError, badRequest, conflict, forbidden, notFound } from "../http";
+import { accessibleGroupIds } from "../scope";
 import { applyEvent } from "./attendance";
 import { themeFromSettings } from "./branding";
 import { keyFingerprint, recordSharingKey, rosterFaceSharing, sharingActive } from "./face-sharing";
@@ -259,7 +260,23 @@ function sessionScope(deviceId: string, groupIds: string[]) {
 	);
 }
 
-export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: string; version: string }> {
+/**
+ * The signed roster for a device. With `versionOnly` (heartbeats and conditional requests) it
+ * skips the face template ciphertext, the signature and the sync timestamp: only the version is
+ * needed, and the version never depends on the ciphertext.
+ */
+export async function buildRoster(
+	target: AuthenticatedDevice,
+	options: { versionOnly: true },
+): Promise<{ jws: null; version: string }>;
+export async function buildRoster(
+	target: AuthenticatedDevice,
+	options?: { versionOnly?: false },
+): Promise<{ jws: string; version: string }>;
+export async function buildRoster(
+	target: AuthenticatedDevice,
+	options: { versionOnly?: boolean } = {},
+): Promise<{ jws: string | null; version: string }> {
 	await ensureMaterialised(target.organizationId);
 	const settings = await getSettings(target.organizationId);
 	const grant = await issueGrant(target, await grantHours(target));
@@ -306,6 +323,25 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 				)
 		: [];
 	const studentIds = [...new Set(attendees.map((a) => a.studentId))];
+	const attendeesBySession = new Map<string, string[]>();
+	for (const a of attendees) {
+		const list = attendeesBySession.get(a.sessionId);
+		if (list) list.push(a.studentId);
+		else attendeesBySession.set(a.sessionId, [a.studentId]);
+	}
+	// Students enrolled on this kiosk who are now archived or without consent: it deletes their faces.
+	const removed = await db
+		.select({ id: studentEnrolment.studentId })
+		.from(studentEnrolment)
+		.innerJoin(student, eq(student.id, studentEnrolment.studentId))
+		.where(
+			and(
+				eq(studentEnrolment.deviceId, target.id),
+				isNull(studentEnrolment.removedAt),
+				or(sql`${student.archivedAt} is not null`, eq(student.biometricConsent, false)),
+			),
+		)
+		.orderBy(asc(studentEnrolment.studentId));
 	const students = studentIds.length
 		? await db
 				.select({
@@ -392,10 +428,7 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 			windowClosesAt: s.windowClosesAt.toISOString(),
 			lateAfter: lateAfter(s.startsAt, s.lateThresholdMinutes).toISOString(),
 			status: s.status as "scheduled" | "active",
-			expectedStudentIds: attendees
-				.filter((a) => a.sessionId === s.id)
-				.map((a) => a.studentId)
-				.sort(),
+			expectedStudentIds: [...(attendeesBySession.get(s.id) ?? [])].sort(),
 		})),
 		students: students.map((s) => ({
 			id: s.id,
@@ -410,9 +443,22 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 		})),
 		staff,
 		revokedGrantIds: revoked.map((r) => r.id),
-		faceSharing: await rosterFaceSharing(target, settings, studentIds),
+		removedStudentIds: removed.map((r) => r.id),
+		faceSharing: await rosterFaceSharing(target, settings, studentIds, {
+			withCiphertext: !options.versionOnly,
+		}),
 	};
-	const version = sha256(canonicalJson(content));
+	// A new upload always gets a new template version, so the version can ignore the ciphertext.
+	const version = sha256(
+		canonicalJson({
+			...content,
+			faceSharing: {
+				...content.faceSharing,
+				templates: content.faceSharing.templates.map(({ ciphertext: _c, nonce: _n, ...rest }) => rest),
+			},
+		}),
+	);
+	if (options.versionOnly) return { jws: null, version };
 	const payload: RosterPayload = {
 		typ: "attendai.roster",
 		...content,
@@ -423,10 +469,6 @@ export async function buildRoster(target: AuthenticatedDevice): Promise<{ jws: s
 	};
 	await db.update(device).set({ lastSyncAt: now, lastSeenAt: now }).where(eq(device.id, target.id));
 	return { jws: signJws(signingKey(), "attendai.roster+jws", payload), version };
-}
-
-export async function rosterVersion(target: AuthenticatedDevice): Promise<string> {
-	return (await buildRoster(target)).version;
 }
 
 // ---------- Events ----------
@@ -693,7 +735,7 @@ export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
 	};
 	await recordSharingKey(target, input.sharingPublicKey);
 	const [current] = await db.select().from(device).where(eq(device.id, target.id));
-	const roster = await buildRoster(current ?? target);
+	const roster = await buildRoster(current ?? target, { versionOnly: true });
 	return {
 		serverTime: now.toISOString(),
 		rosterVersion: roster.version,
@@ -942,6 +984,11 @@ export async function issueElevation(ctx: MemberContext, deviceId: string, scope
 	assertCan(ctx, ELEVATION_PERMISSION[scope]);
 	const target = await ownedDevice(ctx, deviceId);
 	if (target.status !== "active") throw forbidden("This device is not active.");
+	// Tutors only get staff tools on kiosks that serve one of their groups.
+	const allowed = await accessibleGroupIds(ctx);
+	if (allowed && !(await deviceGroupIds(deviceId, ctx.organizationId)).some((id) => allowed.includes(id))) {
+		throw forbidden("This kiosk isn't used by any of your groups.");
+	}
 	const issuedAt = new Date();
 	const payload: ElevationPayload = {
 		typ: "attendai.elevation",
