@@ -1,5 +1,5 @@
 import { apiRateLimit } from "@attendai/db/schema";
-import { sql } from "drizzle-orm";
+import { lt, sql } from "drizzle-orm";
 
 import { db } from "@/services";
 
@@ -10,6 +10,10 @@ import { AppError } from "./http";
  * Suitable for a single deployment; replace with a shared store when scaling out.
  */
 export async function rateLimit(key: string, max: number, windowSeconds: number): Promise<void> {
+	// Every window is under a day, so older rows are dead. Clearing now and then keeps the table small.
+	if (Math.random() < 0.01) {
+		await db.delete(apiRateLimit).where(lt(apiRateLimit.windowStart, new Date(Date.now() - 86_400_000)));
+	}
 	const [row] = await db
 		.insert(apiRateLimit)
 		.values({ key, windowStart: new Date(), count: 1 })
@@ -32,7 +36,12 @@ export async function rateLimit(key: string, max: number, windowSeconds: number)
 	}
 }
 
+/**
+ * The caller's address as seen by our reverse proxy, which appends it as the last X-Forwarded-For
+ * entry. Earlier entries come from the client and can be anything, so they're ignored.
+ * shortcut: assumes exactly one trusted proxy in front of the app, read the right hop if there are more.
+ */
 export function clientAddress(request: Request): string {
 	const forwarded = request.headers.get("x-forwarded-for");
-	return forwarded?.split(",")[0]?.trim() || request.headers.get("x-real-ip") || "local";
+	return forwarded?.split(",").at(-1)?.trim() || request.headers.get("x-real-ip") || "local";
 }
