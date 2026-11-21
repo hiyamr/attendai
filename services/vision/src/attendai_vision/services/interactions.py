@@ -189,6 +189,13 @@ class InteractionManager:
         self._active: Interaction | None = None
         self._finished: dict[str, Interaction] = {}
 
+    def cancel_owned_by(self, owners: set[str]) -> None:
+        """Stops the capture started with any of these tokens, so locking can't leave it running."""
+        with self._lock:
+            it = self._active
+        if it is not None and not it.finished and it.owner in owners:
+            self._finish(it)
+
     @property
     def active(self) -> bool:
         with self._lock:
@@ -208,12 +215,12 @@ class InteractionManager:
         _, provider = self._models()
         if self._lockouts.device_locked():
             raise kiosk_locked()
-        session = self._checkin.current_session(status)
+        sessions = self._checkin.open_sessions(status)
         student = self._roster.student_by_code(student_code)
         if (
             student is None
             or not student.biometric_consent
-            or student.id not in session.expected_student_ids
+            or self._checkin.session_for(sessions, student.id) is None
             or self._templates.compatible_count(
                 student.id, provider.model_id, provider.template_version
             )
@@ -224,7 +231,7 @@ class InteractionManager:
         return self._start("checkin", student.id, owner, CHECKIN_TTL_S, liveness, None)
 
     def start_identify(self, owner: str) -> dict[str, Any]:
-        """Tap-to-start face check-in without a code, limited to the current session's group."""
+        """Tap-to-start face check-in without a code, limited to the open sessions' groups."""
         status = self._checkin.guard()
         settings = self._roster.settings()
         if not settings.faceEnabled or not self._consent.face_allowed():
@@ -232,14 +239,15 @@ class InteractionManager:
         _, provider = self._models()
         if self._lockouts.device_locked():
             raise kiosk_locked()
-        session = self._checkin.current_session(status)
+        sessions = self._checkin.open_sessions(status)
+        expected = {sid for x in sessions for sid in x.expected_student_ids}
         enrolled = self._templates.enrolled_student_ids(
             provider.model_id, provider.template_version
         )
         candidates = tuple(
             sorted(
                 s.id
-                for s in self._roster.students(session.expected_student_ids)
+                for s in self._roster.students(list(expected))
                 if s.biometric_consent and s.id in enrolled
             )
         )
@@ -501,11 +509,12 @@ class InteractionManager:
         if provider is None:
             raise models_unavailable()
         status = self._checkin.guard()
-        session = self._checkin.current_session(status)
+        sessions = self._checkin.open_sessions(status)
         student = self._roster.student(it.student_id)
         if student is None or not student.biometric_consent:
             return rejected("not_matched")
-        if student.id not in session.expected_student_ids:
+        session = self._checkin.session_for(sessions, student.id)
+        if session is None:
             return rejected("not_expected")
         templates = [
             t
@@ -538,8 +547,8 @@ class InteractionManager:
         if provider is None:
             raise models_unavailable()
         status = self._checkin.guard()
-        session = self._checkin.current_session(status)
-        expected = set(session.expected_student_ids)
+        sessions = self._checkin.open_sessions(status)
+        expected = {sid for x in sessions for sid in x.expected_student_ids}
         # Re-read the roster: consent or membership may have changed since the tap.
         students = {
             s.id: s
@@ -564,6 +573,8 @@ class InteractionManager:
         )
         if result.student_id is None:
             return rejected(result.reason or "not_identified")
+        session = self._checkin.session_for(sessions, result.student_id)
+        assert session is not None  # candidates were filtered to expected students above
         return self._checkin.record(students[result.student_id], session, "face", status)
 
     async def capture(self, interaction_id: str, owner: str) -> dict[str, Any]:

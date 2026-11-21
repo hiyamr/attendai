@@ -80,8 +80,10 @@ class RosterService:
         return self._cipher.lookup(normalise_code(code))
 
     def apply(self, payload: RosterPayload) -> RosterChange:
-        """Replace the roster atomically and delete templates of students without consent."""
+        """Replace the roster atomically and delete templates of students without consent
+        or no longer on the roster."""
         withdrawn = [s.id for s in payload.students if not s.biometricConsent]
+        withdrawn += payload.removedStudentIds
         with self._db.session() as s:
             s.execute(delete(RosterSession))
             s.execute(delete(RosterStudent))
@@ -250,6 +252,9 @@ class RosterService:
                 )
                 for r in rows
             ]
+
+    def open_sessions(self, now: datetime) -> list[SessionRecord]:
+        return [x for x in self.sessions() if x.window_opens_at <= now < x.window_closes_at]
 
     def current_and_next(self, now: datetime) -> tuple[SessionRecord | None, SessionRecord | None]:
         sessions = self.sessions()

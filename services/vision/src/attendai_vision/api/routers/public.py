@@ -191,5 +191,6 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
 @router.post("/lock")
 def lock(runtime: RuntimeDep, token: AnyToken) -> dict[str, Any]:
     runtime.tokens.revoke(token.digest)
-    runtime.tokens.revoke_elevated()
+    revoked = runtime.tokens.revoke_elevated()
+    runtime.interactions.cancel_owned_by({token.digest, *revoked})
     return ok({"locked": True})

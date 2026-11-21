@@ -14,6 +14,8 @@ from attendai_vision.services.roster import RosterService, SessionRecord, Studen
 from attendai_vision.storage.db import Database
 from attendai_vision.timeutil import Clock, iso
 
+MAX_CLOCK_OFFSET_MS = 7 * 24 * 3600 * 1000
+
 
 def rejected(reason: str, retry_after: int | None = None) -> dict[str, Any]:
     result: dict[str, Any] = {"result": "rejected", "reason": reason}
@@ -66,6 +68,14 @@ class CheckinService:
                 "clock_untrusted",
                 "The computer clock changed unexpectedly. Reconnect to the internet to resume.",
             )
+        # The server rejects events whose clockOffsetMs is beyond seven days, so don't record them.
+        if abs(status.offset_ms) > MAX_CLOCK_OFFSET_MS:
+            raise ApiError(
+                409,
+                "clock_untrusted",
+                "This computer's date and time are more than a week out. "
+                "Correct them in the system settings to resume check-ins.",
+            )
         grant = status.grant
         if (
             grant is None
@@ -79,11 +89,16 @@ class CheckinService:
             )
         return status
 
-    def current_session(self, status: ClockStatus) -> SessionRecord:
-        current, _ = self._roster.current_and_next(status.now)
-        if current is None:
+    def open_sessions(self, status: ClockStatus) -> list[SessionRecord]:
+        sessions = self._roster.open_sessions(status.now)
+        if not sessions:
             raise ApiError(409, "no_active_session", "There is no session open for check-in.")
-        return current
+        return sessions
+
+    @staticmethod
+    def session_for(sessions: list[SessionRecord], student_id: str) -> SessionRecord | None:
+        """The open session expecting this student; groups can share a time slot."""
+        return next((x for x in sessions if student_id in x.expected_student_ids), None)
 
     def record(
         self,
@@ -156,7 +171,7 @@ class CheckinService:
             raise ApiError(409, "pin_unavailable", "PIN check-in is turned off for this kiosk.")
         if self._lockouts.device_locked():
             raise kiosk_locked()
-        session = self.current_session(status)
+        sessions = self.open_sessions(status)
         key = f"student:{self._roster.code_lookup(code)}"
         retry = self._lockouts.retry_after(key)
         if retry is not None:
@@ -171,7 +186,8 @@ class CheckinService:
                 return rejected("locked", locked_for)
             return rejected("invalid_pin")
         self._lockouts.record_success(key)
-        if student.id not in session.expected_student_ids:
+        session = self.session_for(sessions, student.id)
+        if session is None:
             return rejected("not_expected")
         return self.record(student, session, "pin", status)
 
@@ -181,8 +197,9 @@ class CheckinService:
             raise ApiError(
                 409, "manual_unavailable", "Manual check-in is turned off for this kiosk."
             )
-        session = self.current_session(status)
+        sessions = self.open_sessions(status)
         student = self._roster.student(student_id)
-        if student is None or student.id not in session.expected_student_ids:
+        session = self.session_for(sessions, student_id)
+        if student is None or session is None:
             return rejected("not_expected")
         return self.record(student, session, "manual", status, actor_member_id)

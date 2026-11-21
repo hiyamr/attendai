@@ -94,7 +94,10 @@ def seal(student_key: bytes, recipient_public_b64: str, aad: bytes) -> tuple[str
     ephemeral_raw = ephemeral.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )
-    shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_raw))
+    try:
+        shared = ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_raw))
+    except ValueError as exc:  # low-order point: the shared secret would be all zeros
+        raise SealingError("recipient key is not usable") from exc
     wrap_key = _derive(shared, ephemeral_raw, recipient_raw)
     nonce = os.urandom(NONCE_BYTES)
     sealed = AESGCM(wrap_key).encrypt(nonce, student_key, aad)
@@ -112,7 +115,10 @@ def open_sealed(
     recipient_raw = private_key.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw
     )
-    shared = private_key.exchange(X25519PublicKey.from_public_bytes(ephemeral_raw))
+    try:
+        shared = private_key.exchange(X25519PublicKey.from_public_bytes(ephemeral_raw))
+    except ValueError as exc:  # low-order point: the shared secret would be all zeros
+        raise SealingError("ephemeral key is not usable") from exc
     wrap_key = _derive(shared, ephemeral_raw, recipient_raw)
     try:
         key = AESGCM(wrap_key).decrypt(blob[:NONCE_BYTES], blob[NONCE_BYTES:], aad)

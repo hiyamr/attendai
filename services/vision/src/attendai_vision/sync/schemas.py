@@ -145,6 +145,8 @@ class RosterPayload(_Model):
     students: list[RosterStudentIn]
     staff: list[RosterStaffIn]
     revokedGrantIds: list[str] = []
+    # Org students archived or without face consent who are not in this roster's students.
+    removedStudentIds: list[str] = []
     faceSharing: RosterFaceSharing = Field(default_factory=RosterFaceSharing)
 
 

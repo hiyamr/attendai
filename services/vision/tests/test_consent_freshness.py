@@ -56,3 +56,22 @@ async def test_templates_are_deleted_after_a_week_offline(ready: Harness) -> Non
     await ready.runtime.sync.tick()
     assert ready.runtime.templates.count() == 0
     assert "templates_deleted_consent_unconfirmed" in ready.runtime.audit.actions()
+
+
+@respx.mock
+async def test_stale_consent_is_reconfirmed_before_purging_when_the_server_answers(
+    ready: Harness,
+) -> None:
+    provider = ready.provider
+    vector = np.ones(128, dtype=np.float32) / np.sqrt(128)
+    template = Template(provider.model_id, provider.template_version, vector)
+    ready.runtime.templates.replace("s1", (template,), ready.clock.wall())
+    ready.clock.advance(9 * 24 * HOUR)
+    assert ready.runtime.consent.purge_due()
+    respx.post(f"{API}/heartbeat").mock(
+        return_value=httpx.Response(200, json=heartbeat_response(ready))
+    )
+    respx.get(f"{API}/roster").mock(return_value=httpx.Response(304))
+    await ready.runtime.sync.tick()
+    assert ready.runtime.templates.count() == 1
+    assert "templates_deleted_consent_unconfirmed" not in ready.runtime.audit.actions()

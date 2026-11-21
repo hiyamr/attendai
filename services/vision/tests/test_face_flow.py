@@ -352,3 +352,16 @@ def test_identify_needs_someone_enrolled(session: tuple[TestClient, str, str]) -
     r = client.post("/checkin/face/identify", headers=auth(kiosk))
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "identify_unavailable"
+
+
+def test_locking_stops_an_enrolment_in_progress(
+    ready: Harness, session: tuple[TestClient, str, str]
+) -> None:
+    client, kiosk, bio = session
+    start = client.post("/enrol/start", json={"studentId": "s1"}, headers=auth(bio))
+    assert start.status_code == 200
+    assert client.post("/lock", json={}, headers=auth(bio)).status_code == 200
+    assert not ready.runtime.interactions.active
+    # The camera is free for students straight away.
+    r = client.post("/checkin/face/start", json={"studentCode": "C100"}, headers=auth(kiosk))
+    assert r.json()["error"]["code"] != "camera_busy"

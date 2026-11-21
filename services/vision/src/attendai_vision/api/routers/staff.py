@@ -29,15 +29,15 @@ def students(
     q: str | None = Query(default=None, max_length=64),
     purpose: Literal["checkin", "enrolment"] = "checkin",
 ) -> dict[str, Any]:
-    """Students for staff tools. Check-in lists the current or next session's students; enrolment
-    lists everyone this device holds, since enrolment isn't tied to a session."""
+    """Students for staff tools. Check-in lists the open sessions' (or the next session's)
+    students; enrolment lists everyone this device holds, since it isn't tied to a session."""
     scope = "biometric_admin" if purpose == "enrolment" else "staff"
     if scope not in token.scopes:
         raise forbidden_scope()
     now = runtime.clock_trust.status().now
-    current, upcoming = runtime.roster.current_and_next(now)
-    session = current or upcoming
-    if purpose == "checkin" and session is None:
+    _, upcoming = runtime.roster.current_and_next(now)
+    sessions = runtime.roster.open_sessions(now) or ([upcoming] if upcoming else [])
+    if purpose == "checkin" and not sessions:
         return ok({"students": []})
     assert runtime.models is not None
     provider = runtime.models.provider
@@ -46,11 +46,11 @@ def students(
         if provider is not None
         else set()
     )
-    checked_in = runtime.events.checked_in_student_ids(session.id) if session is not None else set()
+    checked_in = {sid for x in sessions for sid in runtime.events.checked_in_student_ids(x.id)}
     roster = (
         runtime.roster.all_students()
         if purpose == "enrolment"
-        else runtime.roster.students(session.expected_student_ids if session is not None else ())
+        else runtime.roster.students([sid for x in sessions for sid in x.expected_student_ids])
     )
     needle = (q or "").strip().casefold()
     rows = [

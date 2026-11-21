@@ -9,7 +9,9 @@ from tests.conftest import (
     Harness,
     auth,
     elevated_token,
+    install_roster,
     kiosk_token,
+    roster_payload,
 )
 
 
@@ -71,6 +73,32 @@ def test_not_expected_student(ready: Harness) -> None:
     with ready.client() as client:
         token = kiosk_token(client)
         assert pin(client, token, code="C400")["reason"] == "not_expected"
+
+
+def test_student_of_an_overlapping_session_checks_in_by_pin(ready: Harness, pin_hash: str) -> None:
+    payload = roster_payload(ready.clock.wall(), pin_hash=pin_hash, version="v2")
+    second = dict(payload["sessions"][0], id="sess2", groupName="Year 2")
+    second["expectedStudentIds"] = ["s4"]
+    payload["sessions"].append(second)
+    install_roster(ready, payload)
+    with ready.client() as client:
+        token = kiosk_token(client)
+        assert pin(client, token, code="C400")["result"] == "checked_in"
+        assert pin(client, token)["result"] == "checked_in"
+    events = ready.runtime.events.due(ready.clock.wall())
+    assert {e["studentId"]: e["sessionId"] for e in events} == {"s4": "sess2", "s1": "sess1"}
+
+
+def test_clock_offset_beyond_a_week_pauses_checkin(ready: Harness) -> None:
+    wall = ready.clock.wall()
+    ready.runtime.clock_trust.record_sync(wall + timedelta(days=8), wall, wall)
+    with ready.client() as client:
+        token = kiosk_token(client)
+        r = client.post(
+            "/checkin/pin", json={"studentCode": "C100", "pin": STUDENT_PIN}, headers=auth(token)
+        )
+    assert r.status_code == 409
+    assert r.json()["error"]["code"] == "clock_untrusted"
 
 
 def test_student_lockout_doubles_and_persists_across_restart(ready: Harness) -> None:

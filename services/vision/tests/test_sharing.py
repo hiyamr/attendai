@@ -143,6 +143,15 @@ def test_sealed_key_opens_only_for_its_kiosk_and_context() -> None:
         sealing.open_sealed(kiosk, ephemeral, tampered, aad)
 
 
+def test_low_order_keys_raise_sealing_error() -> None:
+    zero = sealing.b64(bytes(32))
+    aad = sealing.key_aad("org", "s1", "dev_a")
+    with pytest.raises(sealing.SealingError):
+        sealing.seal(sealing.generate_key(), zero, aad)
+    with pytest.raises(sealing.SealingError):
+        sealing.open_sealed(sealing.new_private_key(), zero, sealing.b64(bytes(60)), aad)
+
+
 def test_template_blob_is_bound_to_student() -> None:
     key = sealing.generate_key()
     nonce, ct = sealing.encrypt_blob(key, b"vectors", sealing.templates_aad("org", "s1"))
@@ -379,3 +388,57 @@ async def test_heartbeat_sends_public_key_and_revocation_forgets_it(
     await a.runtime.sync.tick()
     assert sent[0]["sharingPublicKey"] == public
     assert a.secrets.get(SHARING_KEY) is None
+
+
+@respx.mock
+async def test_enrolment_during_an_upload_is_not_lost(kiosks: tuple[Harness, Harness]) -> None:
+    a, b = kiosks
+    recipients = [
+        ("dev_a", a.runtime.sharing.public_key()),
+        ("dev_b", b.runtime.sharing.public_key()),
+    ]
+    apply(a, sharing_roster(a, "dev_a", recipients=recipients))
+    a.runtime.sharing.enrolled("s1", templates(10))
+    uploaded: list[str] = []
+
+    def receive(request: httpx.Request) -> httpx.Response:
+        uploaded.append(json.loads(request.content)["studentId"])
+        if len(uploaded) == 1:
+            # Another enrolment finishes on the worker thread while this request is in flight.
+            assert a.runtime.sharing.enrolled("s2", templates(11))
+        return httpx.Response(200, json={"data": {}})
+
+    respx.post(f"{API}/face-templates").mock(side_effect=receive)
+    assert await a.runtime.sync.push_shared_templates() == 2
+    assert uploaded == ["s1", "s2"]
+    students = a.runtime.sharing._load().students
+    assert students["s1"]["synced"] and students["s2"]["synced"]
+
+
+@respx.mock
+async def test_students_removed_from_the_roster_lose_their_templates(
+    kiosks: tuple[Harness, Harness],
+) -> None:
+    a, b = kiosks
+    recipients = [
+        ("dev_a", a.runtime.sharing.public_key()),
+        ("dev_b", b.runtime.sharing.public_key()),
+    ]
+    apply(a, sharing_roster(a, "dev_a", recipients=recipients))
+    a.runtime.templates.replace("s1", templates(12), a.clock.wall())
+    a.runtime.sharing.enrolled("s1", templates(12))
+
+    removed = sharing_roster(a, "dev_a", recipients=recipients, version="v2")
+    removed["students"] = [s for s in removed["students"] if s["id"] != "s1"]
+    removed["sessions"][0]["expectedStudentIds"] = ["s2", "s3"]
+    removed["removedStudentIds"] = ["s1"]
+    respx.get(f"{API}/roster").mock(
+        return_value=httpx.Response(
+            200, json={"data": {"bundle": a.keys.sign(removed, "attendai.roster+jws")}}
+        )
+    )
+    assert await a.runtime.sync.pull_roster(force=True)
+    assert a.runtime.templates.load("s1") == []
+    assert "s1" not in a.runtime.sharing._load().students
+    assert outbox(a) == []
+    assert "templates_deleted_consent_withdrawn" in a.runtime.audit.actions()

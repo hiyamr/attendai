@@ -161,17 +161,18 @@ class SyncEngine:
         info = self._device.load()
         if not info.paired or info.revoked:
             return
-        self._purge_if_consent_stale()
         async with self._lock:
             now = self._clock.monotonic()
-            if now >= self._next_heartbeat:
-                await self._heartbeat_step()
+            # Purge only once the server has failed to answer: a working link confirms consent.
+            if now >= self._next_heartbeat and not await self._heartbeat_step():
+                self._purge_if_consent_stale()
             info = self._device.load()
             if info.revoked:
                 return
             if now >= self._next_roster:
                 force, self._force_roster = self._force_roster, False
-                await self._roster_step(force=force)
+                if not await self._roster_step(force=force):
+                    self._purge_if_consent_stale()
             if now >= self._next_push and not self._device.load().revoked:
                 await self._push_step(force=False)
 

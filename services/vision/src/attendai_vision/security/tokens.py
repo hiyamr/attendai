@@ -88,10 +88,12 @@ class TokenStore:
         with self._lock:
             self._tokens.pop(token_digest, None)
 
-    def revoke_elevated(self) -> None:
+    def revoke_elevated(self) -> list[str]:
         with self._lock:
-            for key in [k for k, v in self._tokens.items() if v.elevated]:
+            keys = [k for k, v in self._tokens.items() if v.elevated]
+            for key in keys:
                 del self._tokens[key]
+            return keys
 
     def revoke_all(self) -> None:
         with self._lock:

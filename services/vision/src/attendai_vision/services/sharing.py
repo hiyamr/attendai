@@ -11,6 +11,7 @@ one record encrypted with the device data key, like the rest of the kiosk's pers
 
 import base64
 import json
+import threading
 import uuid
 from dataclasses import dataclass
 from datetime import datetime
@@ -138,6 +139,8 @@ class FaceSharing:
         self._templates = templates
         self._audit = audit
         self._clock = clock
+        # enrolled() and deleted() run off the event loop while apply() and flush() run on it.
+        self._lock = threading.Lock()
 
     # ------------------------------------------------------------------ keys
 
@@ -208,6 +211,10 @@ class FaceSharing:
 
     def enrolled(self, student_id: str, templates: tuple[Template, ...]) -> bool:
         """Queue freshly enrolled templates for the other kiosks, if this student agreed."""
+        with self._lock:
+            return self._enrolled(student_id, templates)
+
+    def _enrolled(self, student_id: str, templates: tuple[Template, ...]) -> bool:
         ids = self._ids()
         state = self._load()
         if ids is None or not state.enabled or student_id not in state.shareable:
@@ -257,18 +264,23 @@ class FaceSharing:
 
     def deleted(self, student_id: str) -> None:
         """Staff removed this student's face here: remove the shared copy as well."""
-        state = self._load()
-        if not state.enabled and student_id not in state.students:
-            return
-        state.drop_ops(student_id)
-        state.students.pop(student_id, None)
-        state.outbox.append({"op": "delete", "studentId": student_id})
-        self._save(state)
+        with self._lock:
+            state = self._load()
+            if not state.enabled and student_id not in state.students:
+                return
+            state.drop_ops(student_id)
+            state.students.pop(student_id, None)
+            state.outbox.append({"op": "delete", "studentId": student_id})
+            self._save(state)
 
     # ---------------------------------------------------------------- roster
 
     def apply(self, payload: RosterPayload, now: datetime) -> ApplyResult:
         """Import, replace or remove shared templates to match the signed roster."""
+        with self._lock:
+            return self._apply(payload, now)
+
+    def _apply(self, payload: RosterPayload, now: datetime) -> ApplyResult:
         sharing = payload.faceSharing
         state = self._load()
         consenting = {s.id for s in payload.students if s.biometricConsent}
@@ -277,6 +289,8 @@ class FaceSharing:
             {"deviceId": r.deviceId, "publicKey": r.publicKey} for r in sharing.recipients
         ]
         state.shareable = {s.id for s in payload.students if s.shareFace and s.biometricConsent}
+        for student_id in payload.removedStudentIds:
+            state.students.pop(student_id, None)
 
         removed = 0
         if not sharing.enabled:
@@ -375,19 +389,20 @@ class FaceSharing:
 
     async def flush(self, client: ServerClient, credential: str) -> int:
         """Send queued uploads in order. Stops at the first unclear failure and retries later."""
-        state = self._load()
         sent = 0
-        while state.outbox:
-            op = state.outbox[0]
+        while True:
+            with self._lock:
+                outbox = self._load().outbox
+            if not outbox:
+                return sent
+            op = outbox[0]
+            refused = False
             try:
                 if op["op"] == "upload":
                     body = {
                         k: op[k] for k in ("studentId", "version", "nonce", "ciphertext", "wraps")
                     }
                     await client.upload_face_templates(credential, body)
-                    entry = state.students.get(op["studentId"])
-                    if entry is not None and entry.get("v") == op["version"]:
-                        entry["synced"] = True
                     self._audit.record(
                         "template_shared",
                         None,
@@ -400,22 +415,27 @@ class FaceSharing:
             except DeviceRevokedError:
                 raise
             except AmbiguousError:
-                self._save(state)
                 return sent
             except ServerError as exc:
                 if exc.status == 429:
-                    self._save(state)
                     return sent
                 # A definite no (sharing turned off, consent changed, kiosk not approved).
                 log.warning(
                     "face sharing upload refused",
                     extra={"fields": {"op": op["op"], "code": exc.code}},
                 )
+                refused = True
+            # The state may have changed during the request, so update a fresh copy.
+            with self._lock:
+                state = self._load()
+                if op in state.outbox:
+                    state.outbox.remove(op)
                 if op["op"] == "upload":
                     entry = state.students.get(op["studentId"])
                     if entry is not None and entry.get("v") == op["version"]:
-                        del state.students[op["studentId"]]
-            state.outbox.pop(0)
+                        if refused:
+                            del state.students[op["studentId"]]
+                        else:
+                            entry["synced"] = True
+                self._save(state)
             sent += 1
-            self._save(state)
-        return sent
