@@ -251,6 +251,7 @@ function PoweredBy() {
 function OrganisationSwitcher({ memberships }: { memberships: Membership[] }) {
 	const org = useOrg();
 	const router = useRouter();
+	const queryClient = useQueryClient();
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -280,6 +281,10 @@ function OrganisationSwitcher({ memberships }: { memberships: Membership[] }) {
 									toast.error(result.error.message ?? "Could not switch organisation.");
 									return;
 								}
+								// Some cached queries are not keyed by organisation, so nothing from the old one may linger.
+								queryClient.clear();
+								const { clearLocalData } = await import("@/lib/local-db");
+								await clearLocalData().catch(() => undefined);
 								router.push("/app");
 								router.refresh();
 							}}
@@ -302,6 +307,7 @@ function OrganisationSwitcher({ memberships }: { memberships: Membership[] }) {
 function UserMenu() {
 	const org = useOrg();
 	const router = useRouter();
+	const queryClient = useQueryClient();
 	const { theme, setTheme } = useTheme();
 	return (
 		<DropdownMenu>
@@ -344,6 +350,7 @@ function UserMenu() {
 				<DropdownMenuItem
 					onClick={async () => {
 						await authClient.signOut();
+						queryClient.clear();
 						const { clearLocalData } = await import("@/lib/local-db");
 						await clearLocalData().catch(() => undefined);
 						router.push("/sign-in");

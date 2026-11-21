@@ -412,13 +412,10 @@ export function SessionView({
 				</div>
 			</ConfirmDialog>
 
-			<EditDialog
-				open={editing}
-				onOpenChange={setEditing}
-				session={session}
-				timezone={timezone}
-				devices={devices}
-			/>
+			{/* Mounted only while open so each edit starts from the latest session, not the first one loaded. */}
+			{editing ? (
+				<EditDialog open onOpenChange={setEditing} session={session} timezone={timezone} devices={devices} />
+			) : null}
 			<AddStudentsDialog
 				open={adding}
 				onOpenChange={setAdding}
