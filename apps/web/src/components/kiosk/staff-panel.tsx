@@ -24,6 +24,7 @@ import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import {
 	type CheckinResult,
 	getElevatedToken,
+	lockVision,
 	REJECTIONS,
 	setElevatedToken,
 	VisionError,
@@ -76,10 +77,17 @@ export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: (
 	const hadToken = useRef(token !== null);
 
 	const close = useCallback(() => {
-		void vision("/lock", { method: "POST", json: {}, token: "elevated" }).catch(() => undefined);
-		setElevatedToken(null);
+		void lockVision("elevated");
 		onClose();
 	}, [onClose]);
+
+	// The kiosk can swap this panel out (service blip, kiosk lock) without Done being pressed.
+	useEffect(
+		() => () => {
+			void lockVision("elevated");
+		},
+		[],
+	);
 
 	useEffect(() => {
 		const timer = window.setInterval(() => {

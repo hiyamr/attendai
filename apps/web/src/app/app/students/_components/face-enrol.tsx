@@ -10,8 +10,8 @@ import { FaceCapture } from "@/components/kiosk/face-capture";
 import { ApiError, api } from "@/lib/api";
 import {
 	type CheckinResult,
-	getElevatedToken,
 	type Health,
+	lockVision,
 	REJECTIONS,
 	setElevatedToken,
 	VisionError,
@@ -68,9 +68,7 @@ export function FaceEnrol({
 	}, []);
 
 	const finishSession = useCallback(() => {
-		if (!getElevatedToken()) return;
-		void vision("/lock", { method: "POST", json: {}, token: "elevated" }).catch(() => undefined);
-		setElevatedToken(null);
+		void lockVision("elevated");
 	}, []);
 
 	useEffect(() => finishSession, [finishSession]);

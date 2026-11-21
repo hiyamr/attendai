@@ -32,6 +32,7 @@ import {
 	type KioskSession,
 	type KioskStatus,
 	loadKioskToken,
+	lockVision,
 	REJECTIONS,
 	saveKioskToken,
 	setElevatedToken,
@@ -83,7 +84,8 @@ export function Kiosk() {
 				</Centered>
 			</Shell>
 		);
-	if (health.isError)
+	// A failed refetch keeps the last good data, and one blip should not tear down the screen in use.
+	if (!health.data)
 		return (
 			<Shell>
 				<ServiceUnavailable onRetry={() => health.refetch()} />
@@ -446,6 +448,10 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	const [pin, setPin] = useState("");
 	const [error, setError] = useState<string | null>(null);
 	const idleTimer = useRef<number>(0);
+	// A double tap would otherwise start a second camera check or spend a second PIN attempt.
+	const identifying = useRef(false);
+	const startingFace = useRef(false);
+	const checkingPin = useRef(false);
 
 	const status = useQuery({
 		queryKey: ["vision-status"],
@@ -514,6 +520,8 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	}, [screen]);
 
 	async function startIdentify() {
+		if (identifying.current) return;
+		identifying.current = true;
 		setError(null);
 		setCode("");
 		try {
@@ -539,6 +547,8 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						? "There's no session open for check-in right now."
 						: (err?.message ?? "Something went wrong."),
 			);
+		} finally {
+			identifying.current = false;
 		}
 	}
 
@@ -548,6 +558,8 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 			setScreen({ kind: "pin", code });
 			return;
 		}
+		if (startingFace.current) return;
+		startingFace.current = true;
 		try {
 			const started = await vision<{ interactionId: string; streamTicket: string }>("/checkin/face/start", {
 				json: { studentCode: code },
@@ -564,10 +576,14 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 							? "There's no session open for check-in right now."
 							: (err?.message ?? "Something went wrong."),
 			);
+		} finally {
+			startingFace.current = false;
 		}
 	}
 
 	async function submitPin() {
+		if (checkingPin.current) return;
+		checkingPin.current = true;
 		setError(null);
 		try {
 			const result = await vision<CheckinResult>("/checkin/pin", { json: { studentCode: code, pin } });
@@ -586,6 +602,8 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 						? caught.message
 						: "Something went wrong.",
 			);
+		} finally {
+			checkingPin.current = false;
 		}
 	}
 
@@ -719,8 +737,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 								void queryClient.invalidateQueries();
 							}}
 							onLock={async () => {
-								await vision("/lock", { method: "POST", json: {} }).catch(() => undefined);
-								setElevatedToken(null);
+								await lockVision("kiosk");
 								onLocked();
 							}}
 						/>

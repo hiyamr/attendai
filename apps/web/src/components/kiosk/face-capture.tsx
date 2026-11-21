@@ -3,7 +3,16 @@
 import { cn } from "@attendai/ui/lib/utils";
 import { useEffect, useRef, useState } from "react";
 
-import { type CheckinResult, type Feedback, HINTS, VISION_URL, VisionError, vision } from "@/lib/vision";
+import {
+	bearerFor,
+	type CheckinResult,
+	type Feedback,
+	HINTS,
+	registerCaptureCancel,
+	VISION_URL,
+	VisionError,
+	vision,
+} from "@/lib/vision";
 
 /**
  * Shows the camera preview for one deliberate check-in or enrolment and reports the result.
@@ -35,15 +44,29 @@ export function FaceCapture({
 	const finished = useRef(false);
 	const alive = useRef(false);
 	const pendingCancel = useRef(0);
+	const bearer = useRef<string | undefined>(undefined);
 	const handlers = useRef({ run, onResult, onError });
 	handlers.current = { run, onResult, onError };
 
 	useEffect(() => {
 		window.clearTimeout(pendingCancel.current);
 		alive.current = true;
+		const cancel = async () => {
+			if (finished.current) return;
+			finished.current = true;
+			alive.current = false;
+			await vision(`/interactions/${interactionId}/cancel`, {
+				method: "POST",
+				json: {},
+				bearer: bearer.current,
+			});
+		};
+		const unregister = registerCaptureCancel(cancel);
 		if (startedFor.current !== interactionId) {
 			startedFor.current = interactionId;
 			finished.current = false;
+			// Kept from the start: staff tools clear the shared token on close, before this cancel goes out.
+			bearer.current = bearerFor(token);
 			handlers.current
 				.run()
 				.then((result) => {
@@ -76,12 +99,8 @@ export function FaceCapture({
 			// Wait a moment before cancelling: an immediate remount picks the same check back up.
 			pendingCancel.current = window.setTimeout(() => {
 				alive.current = false;
-				if (!finished.current) {
-					finished.current = true;
-					void vision(`/interactions/${interactionId}/cancel`, { method: "POST", json: {}, token }).catch(
-						() => undefined,
-					);
-				}
+				unregister();
+				void cancel().catch(() => undefined);
 			}, 200);
 		};
 	}, [interactionId, token]);

@@ -53,18 +53,43 @@ export function getElevatedToken(): Token | null {
 	return elevatedToken;
 }
 
+export function bearerFor(auth: "kiosk" | "elevated" | "none") {
+	return auth === "elevated" ? getElevatedToken()?.token : auth === "kiosk" ? kioskToken?.token : undefined;
+}
+
+let captureCancel: (() => Promise<unknown>) | null = null;
+
+/** A face capture on screen registers how to cancel itself, so a lock can cancel it first. Returns the unregister. */
+export function registerCaptureCancel(cancel: () => Promise<unknown>) {
+	captureCancel = cancel;
+	return () => {
+		if (captureCancel === cancel) captureCancel = null;
+	};
+}
+
+/** Ends staff access, or with the kiosk token locks the whole kiosk. */
+export async function lockVision(token: "kiosk" | "elevated") {
+	const bearer = bearerFor(token);
+	setElevatedToken(null);
+	const cancel = captureCancel;
+	captureCancel = null;
+	// /lock revokes the token the capture's cancel needs, so the cancel has to land first.
+	await cancel?.().catch(() => undefined);
+	if (bearer) await vision("/lock", { method: "POST", json: {}, bearer }).catch(() => undefined);
+}
+
 export async function vision<T>(
 	path: string,
 	options: {
 		method?: string;
 		json?: unknown;
 		token?: "kiosk" | "elevated" | "none";
+		/** Sends this exact token instead of looking one up when the request goes out. */
+		bearer?: string;
 		signal?: AbortSignal;
 	} = {},
 ): Promise<T> {
-	const auth = options.token ?? "kiosk";
-	const bearer =
-		auth === "elevated" ? getElevatedToken()?.token : auth === "kiosk" ? kioskToken?.token : undefined;
+	const bearer = options.bearer ?? bearerFor(options.token ?? "kiosk");
 	let response: Response;
 	try {
 		response = await fetch(`${VISION_URL}${path}`, {
