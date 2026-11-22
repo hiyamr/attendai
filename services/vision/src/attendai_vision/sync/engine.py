@@ -51,6 +51,8 @@ BACKOFF_BASE_S = 5.0
 BACKOFF_CAP_S = 600.0
 ONLINE_WINDOW = timedelta(seconds=150)
 LOOP_INTERVAL_S = 2.0
+# On-demand roster refreshes (an unknown code, opening a staff list) at most this often.
+REFRESH_MIN_INTERVAL_S = 10.0
 
 
 def device_platform() -> str:
@@ -118,6 +120,7 @@ class SyncEngine:
         self._heartbeat_failures = 0
         self._roster_version_hint: str | None = None
         self._force_roster = False
+        self._last_refresh: float | None = None
         self.last_error: str | None = None
 
     @property
@@ -291,6 +294,19 @@ class SyncEngine:
         self._clock_trust.set_grant(Grant(grant.grantId, grant.issuedAt, grant.expiresAt))
 
     # --------------------------------------------------------------- roster
+
+    async def refresh_roster(self) -> None:
+        """Fetch the roster now, for a student or staff member added on the server moments ago.
+
+        Throttled, so typing unknown codes can't turn into a stream of downloads. Failures are
+        ignored: the caller carries on with the roster it already has.
+        """
+        now = self._clock.monotonic()
+        if self._last_refresh is not None and now - self._last_refresh < REFRESH_MIN_INTERVAL_S:
+            return
+        self._last_refresh = now
+        with contextlib.suppress(Exception):
+            await self.pull_roster(force=True)
 
     async def pull_roster(self, *, force: bool = False) -> bool:
         info = self._device.load()

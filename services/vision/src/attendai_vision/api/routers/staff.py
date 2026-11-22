@@ -1,4 +1,3 @@
-import contextlib
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
@@ -23,7 +22,7 @@ def manual_checkin(
 
 
 @router.get("/students")
-def students(
+async def students(
     runtime: RuntimeDep,
     token: StaffOrBiometricToken,
     q: str | None = Query(default=None, max_length=64),
@@ -34,6 +33,8 @@ def students(
     scope = "biometric_admin" if purpose == "enrolment" else "staff"
     if scope not in token.scopes:
         raise forbidden_scope()
+    # Students added on the server moments ago should be there to pick.
+    await runtime.sync.refresh_roster()
     now = runtime.clock_trust.status().now
     _, upcoming = runtime.roster.current_and_next(now)
     sessions = runtime.roster.open_sessions(now) or ([upcoming] if upcoming else [])
@@ -75,10 +76,8 @@ async def enrol_start(
 ) -> dict[str, Any]:
     known = runtime.roster.student(body.studentId)
     if known is None or not known.biometric_consent:
-        # The student, their session or their consent may have changed on the server moments ago:
-        # fetch the latest roster once before deciding.
-        with contextlib.suppress(Exception):
-            await runtime.sync.pull_roster(force=True)
+        # The student, their session or their consent may have changed on the server moments ago.
+        await runtime.sync.refresh_roster()
     return ok(
         runtime.interactions.start_enrolment(body.studentId, token.digest, token.actor_member_id)
     )

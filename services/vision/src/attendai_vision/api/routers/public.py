@@ -1,4 +1,3 @@
-import contextlib
 from typing import Any
 
 from fastapi import APIRouter
@@ -163,9 +162,8 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
         raise _locked(retry)
     staff = runtime.roster.staff_by_code(body.staffCode)
     if staff is None or not staff.pin_verifier:
-        # They may have set or changed their passphrase moments ago: fetch the roster once.
-        with contextlib.suppress(Exception):
-            await runtime.sync.pull_roster(force=True)
+        # They may have set or changed their passphrase moments ago.
+        await runtime.sync.refresh_roster()
         staff = runtime.roster.staff_by_code(body.staffCode)
     verifier = staff.pin_verifier if staff is not None else None
     if staff is None or not verify_secret(verifier, body.passphrase):

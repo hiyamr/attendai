@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter, Query
@@ -94,8 +95,13 @@ def current_session(runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
 
 
 @router.post("/checkin/face/start")
-def face_start(body: FaceStartBody, runtime: RuntimeDep, token: KioskToken) -> dict[str, Any]:
-    return ok(runtime.interactions.start_checkin(body.studentCode, token.digest))
+async def face_start(body: FaceStartBody, runtime: RuntimeDep, token: KioskToken) -> dict[str, Any]:
+    if runtime.roster.student_by_code(body.studentCode) is None:
+        await runtime.sync.refresh_roster()  # they may have been added moments ago
+    # Opening the camera blocks, so keep it off the event loop.
+    return ok(
+        await asyncio.to_thread(runtime.interactions.start_checkin, body.studentCode, token.digest)
+    )
 
 
 @router.post("/checkin/face/identify")
@@ -135,5 +141,10 @@ def stream(
 
 
 @router.post("/checkin/pin")
-def pin_checkin(body: PinCheckinBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
-    return ok(runtime.checkin.pin_checkin(body.studentCode, body.pin))
+async def pin_checkin(
+    body: PinCheckinBody, runtime: RuntimeDep, _token: KioskToken
+) -> dict[str, Any]:
+    if runtime.roster.student_by_code(body.studentCode) is None:
+        await runtime.sync.refresh_roster()  # they may have been added moments ago
+    # Checking the PIN hash is deliberately slow, so keep it off the event loop.
+    return ok(await asyncio.to_thread(runtime.checkin.pin_checkin, body.studentCode, body.pin))

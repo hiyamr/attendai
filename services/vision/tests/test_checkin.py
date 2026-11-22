@@ -1,9 +1,13 @@
 import json
 from datetime import timedelta
 
+import httpx
+import respx
+
 from attendai_vision.services.events import PENDING
 from attendai_vision.storage.models import AttendanceEvent
 from tests.conftest import (
+    SERVER,
     STAFF_PIN,
     STUDENT_PIN,
     Harness,
@@ -252,3 +256,32 @@ def test_grant_expiry_stops_checkins_but_not_sync(ready: Harness) -> None:
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "offline_authorisation_expired"
     assert len(ready.runtime.events.due(ready.clock.wall() + timedelta(days=1))) == 1
+
+
+@respx.mock
+def test_student_added_moments_ago_can_check_in(ready: Harness, pin_hash: str) -> None:
+    """A code the kiosk doesn't know yet fetches the roster once before deciding."""
+    payload = roster_payload(ready.clock.wall(), pin_hash=pin_hash, version="v2")
+    payload["students"].append(
+        {
+            "id": "s9",
+            "code": "C900",
+            "displayName": "Student s9",
+            "fullName": "Student Full s9",
+            "biometricConsent": False,
+            "consentChangedAt": None,
+            "pin": {"verifier": pin_hash, "version": 1},
+        }
+    )
+    payload["sessions"][0]["expectedStudentIds"].append("s9")
+    route = respx.get(f"{SERVER}/api/v1/device/roster").mock(
+        return_value=httpx.Response(
+            200, json={"data": {"bundle": ready.keys.sign(payload, "attendai.roster+jws")}}
+        )
+    )
+    with ready.client() as client:
+        token = kiosk_token(client)
+        assert pin(client, token, code="C900")["result"] == "checked_in"
+        # Unknown codes straight after don't download the roster again.
+        assert pin(client, token, code="NOPE99")["reason"] == "invalid_pin"
+    assert route.call_count == 1
