@@ -77,9 +77,24 @@ def test_cors_does_not_replace_token_auth(ready: Harness) -> None:
     assert wrong_scheme.status_code == 401
 
 
-def test_unlock_rejects_wrong_passphrase_then_locks_out(ready: Harness) -> None:
+def test_paired_kiosk_opens_without_a_passphrase(ready: Harness) -> None:
     with ready.client() as client:
-        for _ in range(4):
+        r = client.post("/kiosk/unlock", json={})
+        assert r.status_code == 200
+        assert r.json()["data"]["scopes"] == ["kiosk"]
+    assert "kiosk_opened" in ready.runtime.audit.actions()
+
+
+def test_recovery_unlock_rejects_wrong_passphrase_then_locks_out(ready: Harness) -> None:
+    from attendai_vision.services import device as dev
+    from attendai_vision.storage import kv
+
+    with ready.runtime.db.session() as s:
+        kv.put(s, dev.REVOKED, "1")
+    with ready.client() as client:
+        # A missing passphrase counts as a wrong one.
+        assert client.post("/kiosk/unlock", json={}).status_code == 403
+        for _ in range(3):
             r = client.post("/kiosk/unlock", json={"adminPassphrase": "wrong passphrase"})
             assert r.status_code == 403
         r = client.post("/kiosk/unlock", json={"adminPassphrase": "wrong passphrase"})
@@ -109,6 +124,6 @@ def test_kiosk_token_expires(ready: Harness) -> None:
 
 def test_validation_errors_use_envelope(ready: Harness) -> None:
     with ready.client() as client:
-        r = client.post("/kiosk/unlock", json={})
+        r = client.post("/kiosk/unlock", json={"adminPassphrase": ""})
     assert r.status_code == 400
     assert r.json()["error"]["code"] == "invalid_request"

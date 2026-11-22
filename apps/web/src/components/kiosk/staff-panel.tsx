@@ -10,7 +10,6 @@ import {
 	Camera,
 	Check,
 	Expand,
-	Lock,
 	RefreshCw,
 	ScanFace,
 	ShieldCheck,
@@ -70,7 +69,7 @@ const PROMPT_IDLE_MS = 45_000;
  * records who did what. They close again after five minutes, and being signed in to AttendAI in
  * this browser does not open them.
  */
-export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: () => void }) {
+export function StaffPanel({ onClose }: { onClose: () => void }) {
 	const [token, setToken] = useState<Token | null>(getElevatedToken());
 	const [, tick] = useState(0);
 	const [area, setArea] = useState<Area | null>(null);
@@ -127,10 +126,6 @@ export function StaffPanel({ onClose, onLock }: { onClose: () => void; onLock: (
 					</p>
 				</div>
 				<div className="flex gap-2">
-					<Button variant="outline" size="lg" onClick={onLock}>
-						<Lock />
-						Lock kiosk
-					</Button>
 					<Button size="lg" onClick={close}>
 						<X />
 						Done

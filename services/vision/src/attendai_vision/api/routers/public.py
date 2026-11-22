@@ -80,21 +80,25 @@ def unlock(body: UnlockBody, runtime: RuntimeDep) -> dict[str, Any]:
     info = runtime.device.load()
     if not info.paired:
         raise ApiError(409, "not_paired", "This device has not been paired yet.")
+    if not info.revoked:
+        # Pairing was the setup step: the kiosk token can only check people in, so it opens without
+        # a passphrase. Staff tools still need each person's own staff ID and passphrase.
+        issued = runtime.tokens.issue(frozenset({KIOSK}), KIOSK_TTL)
+        runtime.audit.record("kiosk_opened")
+        return _token_response(issued)
     retry = runtime.lockouts.retry_after(UNLOCK_KEY)
     if retry is not None:
         raise _locked(retry)
-    if not verify_secret(runtime.device.admin_hash(), body.adminPassphrase):
+    if body.adminPassphrase is None or not verify_secret(
+        runtime.device.admin_hash(), body.adminPassphrase
+    ):
         locked_for = runtime.lockouts.record_failure(UNLOCK_KEY)
         if locked_for is not None:
             raise _locked(locked_for)
         raise ApiError(403, "invalid_passphrase", "That passphrase is not correct.")
     runtime.lockouts.record_success(UNLOCK_KEY)
-    if info.revoked:
-        issued = runtime.tokens.issue(frozenset({RECOVERY}), RECOVERY_TTL)
-        runtime.audit.record("recovery_unlocked")
-    else:
-        issued = runtime.tokens.issue(frozenset({KIOSK}), KIOSK_TTL)
-        runtime.audit.record("kiosk_unlocked")
+    issued = runtime.tokens.issue(frozenset({RECOVERY}), RECOVERY_TTL)
+    runtime.audit.record("recovery_unlocked")
     return _token_response(issued)
 
 

@@ -14,7 +14,8 @@ class PairBody(_Body):
 
 
 class UnlockBody(_Body):
-    adminPassphrase: str = Field(min_length=1, max_length=256)
+    # Only needed to open recovery on a revoked device.
+    adminPassphrase: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class GrantBody(_Body):

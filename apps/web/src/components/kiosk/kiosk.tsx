@@ -32,7 +32,6 @@ import {
 	type KioskSession,
 	type KioskStatus,
 	loadKioskToken,
-	lockVision,
 	REJECTIONS,
 	saveKioskToken,
 	setElevatedToken,
@@ -98,15 +97,17 @@ export function Kiosk() {
 				<PairDevice onPaired={() => health.refetch()} />
 			</Shell>
 		);
-	if (!hasToken || info.revoked) {
+	if (info.revoked) {
 		return (
 			<Shell>
-				<Unlock
-					revoked={info.revoked}
-					onUnlocked={(revokedMode) => {
-						if (!revokedMode) setHasToken(true);
-					}}
-				/>
+				<Unlock revoked onUnlocked={() => undefined} />
+			</Shell>
+		);
+	}
+	if (!hasToken) {
+		return (
+			<Shell>
+				<OpenKiosk onOpened={() => setHasToken(true)} />
 			</Shell>
 		);
 	}
@@ -146,6 +147,43 @@ function Shell({ children }: { children: React.ReactNode }) {
 			</header>
 			<main className="flex flex-1 items-center justify-center px-5 pb-10">{children}</main>
 		</div>
+	);
+}
+
+/** A paired kiosk opens by itself: no passphrase, every morning or after a restart. */
+function OpenKiosk({ onOpened }: { onOpened: () => void }) {
+	const [error, setError] = useState<string | null>(null);
+	const open = useCallback(async () => {
+		setError(null);
+		try {
+			const token = await vision<{ token: string; scopes: string[]; expiresAt: string }>("/kiosk/unlock", {
+				json: {},
+				token: "none",
+			});
+			await saveKioskToken(token);
+			onOpened();
+		} catch (caught) {
+			setError(caught instanceof VisionError ? caught.message : "The kiosk couldn't start.");
+		}
+	}, [onOpened]);
+	useEffect(() => {
+		void open();
+	}, [open]);
+	return (
+		<Centered>
+			{error ? (
+				<>
+					<p role="alert" className="text-destructive">
+						{error}
+					</p>
+					<Button size="lg" variant="outline" onClick={() => void open()}>
+						Try again
+					</Button>
+				</>
+			) : (
+				<Spinner className="size-6" />
+			)}
+		</Centered>
 	);
 }
 
@@ -202,14 +240,6 @@ function PairDevice({ onPaired }: { onPaired: () => void }) {
 						json: { code: code.trim(), deviceName: name.trim(), adminPassphrase: passphrase },
 						token: "none",
 					});
-					const token = await vision<{ token: string; scopes: string[]; expiresAt: string }>(
-						"/kiosk/unlock",
-						{
-							json: { adminPassphrase: passphrase },
-							token: "none",
-						},
-					);
-					await saveKioskToken(token);
 					onPaired();
 					window.location.reload();
 				} catch (caught) {
@@ -289,8 +319,8 @@ function PairDevice({ onPaired }: { onPaired: () => void }) {
 				</div>
 			</div>
 			<p className="text-muted-foreground text-xs">
-				Staff use the passphrase to unlock the kiosk each day. Keep it somewhere safe. It is stored on this
-				device only.
+				Nobody needs it day to day: the kiosk opens by itself. You'll only need it to recover check-ins if
+				this device is ever revoked, so keep it somewhere safe. It is stored on this device only.
 			</p>
 			<Button type="submit" size="xl" className="w-full" disabled={pending}>
 				{pending ? <Spinner /> : null}
@@ -735,10 +765,6 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 							onClose={() => {
 								reset();
 								void queryClient.invalidateQueries();
-							}}
-							onLock={async () => {
-								await lockVision("kiosk");
-								onLocked();
 							}}
 						/>
 					</Protected>

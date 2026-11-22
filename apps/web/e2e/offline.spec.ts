@@ -186,8 +186,8 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 	await expect(page.getByRole("button", { name: "Check in with my PIN" })).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByTitle(/waiting to sync/)).toBeVisible({ timeout: 20_000 });
 
-	// 5. Restart the attendance service. Its unlock tokens live only in memory, so staff unlock
-	// the kiosk again; the queued check-ins must still be there.
+	// 5. Restart the attendance service. Its tokens live only in memory, so the kiosk opens itself
+	// again without a passphrase; the queued check-ins must still be there.
 	vision.stop();
 	await expect
 		.poll(
@@ -204,9 +204,6 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 		.toBe("down");
 	await startVision();
 	await page.reload();
-	await expect(page.getByRole("heading", { name: "Unlock the kiosk" })).toBeVisible({ timeout: 30_000 });
-	await page.getByLabel("Device passphrase").fill("correct horse battery");
-	await page.getByRole("button", { name: "Unlock" }).click();
 	await expect(page.getByTitle(/waiting to sync/)).toBeVisible({ timeout: 30_000 });
 	await expect(page.getByTitle(/^Offline\./)).toBeVisible({ timeout: 30_000 });
 
