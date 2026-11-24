@@ -5,7 +5,7 @@
 export const CONSENT_NOTICE_VERSION = "2026-11-27";
 
 /** The notice shown when the organisation shares templates between its kiosks. */
-export const CONSENT_NOTICE_SHARING_VERSION = "2026-11-28-sharing";
+export const CONSENT_NOTICE_SHARING_VERSION = "2026-12-04-sharing";
 
 export function noticeVersion(sharingOffered: boolean): string {
 	return sharingOffered ? CONSENT_NOTICE_SHARING_VERSION : CONSENT_NOTICE_VERSION;
@@ -33,7 +33,7 @@ export function consentNotice(
 			? [
 					{
 						title: "Using it on other kiosks (optional)",
-						body: `If you also tick the box for this, you only need to enrol once: your template is copied to the other attendance kiosks ${organisationName} has approved, and each one keeps it only while you're expected at a session there. It's encrypted on the kiosk before it's sent, and only those kiosks hold the key. AttendAI's servers pass it on and keep a copy for new kiosks, but can't read it. If you don't tick it, your template stays on the kiosk that enrolled you.`,
+						body: `If you also tick the box for this, you only need to enrol once: your template is copied to the other attendance kiosks ${organisationName} has approved, and each one keeps it only while you're expected at a session there. It's encrypted on the kiosk before it's sent, and only those kiosks hold the key. AttendAI's servers pass it on and keep an encrypted copy for new kiosks. They don't hold the key, so the copy can't be opened from the server's stored data. If you don't tick it, your template stays on the kiosk that enrolled you.`,
 					},
 				]
 			: []),

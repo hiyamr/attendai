@@ -82,7 +82,8 @@ export type Heartbeat = z.infer<typeof heartbeatSchema>;
 
 /**
  * A student's templates encrypted on the kiosk under a fresh key, with that key sealed to each
- * approved kiosk. The server stores both as they are and can't read either.
+ * approved kiosk. The server stores both as they are and holds no key for either. That protects
+ * against a leak of the server's data, not a compromised server, which could list its own key.
  */
 export const faceTemplateUploadSchema = z.object({
 	studentId: id,

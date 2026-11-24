@@ -20,7 +20,7 @@ function stored(sharing: boolean): { where: string; items: string[] }[] {
 				"Checks for PINs, stored as one-way hashes so the PIN itself can't be read back",
 				...(sharing
 					? [
-							"Encrypted copies of shared face templates, which only your approved kiosks can open. The server can't read them.",
+							"Encrypted copies of shared face templates, sealed to your approved kiosks. The server doesn't hold the keys, so its stored data alone can't open them.",
 						]
 					: []),
 				"An audit log of changes made by members and devices",
