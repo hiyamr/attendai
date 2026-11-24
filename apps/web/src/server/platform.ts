@@ -3,6 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { platformAdmin, platformAuditLog } from "@attendai/db/schema";
 import { eq } from "drizzle-orm";
 import { cookies } from "next/headers";
+import { notFound, redirect } from "next/navigation";
 
 import { ENV } from "@/env.server";
 import { db } from "@/services";
@@ -70,6 +71,18 @@ export async function platformAdminState(): Promise<AdminState> {
 	if (!adminCheckValid(jar.get(ADMIN_CHECK_COOKIE)?.value, session.session.id))
 		return { kind: "needs_check", actor };
 	return { kind: "ok", actor };
+}
+
+/**
+ * For admin pages. The layout's check doesn't protect a page: Next renders the page alongside the
+ * layout and streams its data even when the layout redirects. So every page asks here first, and
+ * gets null while the password check is pending (the layout shows the check form then).
+ */
+export async function requirePlatformAdminPage(): Promise<PlatformActor | null> {
+	const state = await platformAdminState();
+	if (state.kind === "signed_out") redirect("/sign-in?next=/admin");
+	if (state.kind === "not_admin") notFound();
+	return state.kind === "ok" ? state.actor : null;
 }
 
 /** For admin Route Handlers. Unknown and non-admin users get a plain 404, so the console isn't advertised. */

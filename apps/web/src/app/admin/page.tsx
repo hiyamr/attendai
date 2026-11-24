@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { formatDate } from "@/lib/format";
+import { requirePlatformAdminPage } from "@/server/platform";
 import { listOrganisations } from "@/server/services/platform-admin";
 
 export const metadata: Metadata = { title: "Organisations" };
@@ -15,8 +16,10 @@ export default async function AdminOrganisationsPage({
 }: {
 	searchParams: Promise<{ q?: string }>;
 }) {
+	const actor = await requirePlatformAdminPage();
+	if (!actor) return null;
 	const { q } = await searchParams;
-	const organisations = await listOrganisations(q);
+	const organisations = await listOrganisations(actor, q);
 	return (
 		<div className="space-y-5">
 			<div className="flex flex-wrap items-end justify-between gap-3">

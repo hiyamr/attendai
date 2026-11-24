@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { formatDate, formatDateTime } from "@/lib/format";
+import { requirePlatformAdminPage } from "@/server/platform";
 import { getOrganisationDetail } from "@/server/services/platform-admin";
 
 import { DeviceRevokeButton, MemberActions, SuspendControls } from "../../admin-actions";
@@ -21,8 +22,10 @@ const ACTION_LABELS: Record<string, string> = {
 };
 
 export default async function AdminOrganisationPage({ params }: { params: Promise<{ id: string }> }) {
+	const actor = await requirePlatformAdminPage();
+	if (!actor) return null;
 	const { id } = await params;
-	const org = await getOrganisationDetail(id).catch(() => null);
+	const org = await getOrganisationDetail(actor, id).catch(() => null);
 	if (!org) notFound();
 
 	return (

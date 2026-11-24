@@ -23,9 +23,12 @@ import { notifyAdmins } from "./notifications";
 /**
  * What platform administrators can see and do. Deliberately no attendance records, student
  * details or anything biometric: support needs organisations, members and devices only.
+ *
+ * Every function takes the actor from requirePlatformAdmin or requirePlatformAdminPage, so nothing
+ * here can be called without that check having passed first.
  */
 
-export async function listOrganisations(q?: string) {
+export async function listOrganisations(_actor: PlatformActor, q?: string) {
 	const term = q?.trim();
 	const orgs = await db
 		.select({
@@ -88,7 +91,7 @@ export async function listOrganisations(q?: string) {
 	});
 }
 
-export async function getOrganisationDetail(organizationId: string) {
+export async function getOrganisationDetail(_actor: PlatformActor, organizationId: string) {
 	const [org] = await db
 		.select({
 			id: organization.id,
@@ -141,7 +144,7 @@ export async function getOrganisationDetail(organizationId: string) {
 export const suspendSchema = z.object({ reason: z.string().trim().min(3, "Give a short reason.").max(300) });
 
 export async function suspendOrganisation(actor: PlatformActor, organizationId: string, reason: string) {
-	const org = await getOrganisationDetail(organizationId);
+	const org = await getOrganisationDetail(actor, organizationId);
 	if (org.suspendedAt) return;
 	await db
 		.update(organizationSettings)
@@ -157,7 +160,7 @@ export async function suspendOrganisation(actor: PlatformActor, organizationId: 
 }
 
 export async function restoreOrganisation(actor: PlatformActor, organizationId: string) {
-	const org = await getOrganisationDetail(organizationId);
+	const org = await getOrganisationDetail(actor, organizationId);
 	if (!org.suspendedAt) return;
 	await db
 		.update(organizationSettings)
@@ -246,7 +249,7 @@ export async function revokeDeviceAsAdmin(actor: PlatformActor, deviceId: string
 	});
 }
 
-export async function platformHistory(limit = 100) {
+export async function platformHistory(_actor: PlatformActor, limit = 100) {
 	return db
 		.select({
 			id: platformAuditLog.id,

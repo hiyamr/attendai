@@ -2,12 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 
 import { formatDateTime } from "@/lib/format";
+import { requirePlatformAdminPage } from "@/server/platform";
 import { platformHistory } from "@/server/services/platform-admin";
 
 export const metadata: Metadata = { title: "Activity" };
 
 export default async function AdminActivityPage() {
-	const history = await platformHistory();
+	const actor = await requirePlatformAdminPage();
+	if (!actor) return null;
+	const history = await platformHistory(actor);
 	return (
 		<div className="space-y-5">
 			<div>

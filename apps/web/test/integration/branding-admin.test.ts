@@ -172,7 +172,7 @@ describe("service admin", () => {
 	});
 
 	it("lists organisations with counts", async () => {
-		const rows = await listOrganisations("Juliet");
+		const rows = await listOrganisations(support, "Juliet");
 		const row = rows.find((r) => r.id === a.org.organizationId);
 		expect(row?.members).toBe(3);
 		expect(row?.suspendedAt).toBeNull();
@@ -181,7 +181,9 @@ describe("service admin", () => {
 	it("suspends an organisation, which stops its devices syncing, then restores it", async () => {
 		const { credential } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		await suspendOrganisation(support, a.org.organizationId, "Unpaid invoice");
-		expect((await getOrganisationDetail(a.org.organizationId)).suspendedReason).toBe("Unpaid invoice");
+		expect((await getOrganisationDetail(support, a.org.organizationId)).suspendedReason).toBe(
+			"Unpaid invoice",
+		);
 		await expectCode(authenticateDevice(deviceRequest(credential)), "organisation_suspended");
 		await restoreOrganisation(support, a.org.organizationId);
 		await expect(authenticateDevice(deviceRequest(credential))).resolves.toBeTruthy();
