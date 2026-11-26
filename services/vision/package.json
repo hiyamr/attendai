@@ -3,7 +3,6 @@
 	"version": "0.1.0",
 	"private": true,
 	"scripts": {
-		"dev": "uv run attendai-vision serve",
 		"dev:reload": "uv run attendai-vision serve --reload",
 		"start": "uv run attendai-vision serve",
 		"test": "uv run pytest",

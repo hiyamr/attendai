@@ -15,12 +15,13 @@ from tests.conftest import (
     elevated_token,
     install_roster,
     kiosk_token,
+    pin_checkin,
     roster_payload,
 )
 
 
 def pin(client: object, token: str, code: str = "C100", value: str = STUDENT_PIN) -> dict:  # type: ignore[type-arg]
-    r = client.post("/checkin/pin", json={"studentCode": code, "pin": value}, headers=auth(token))  # type: ignore[attr-defined]
+    r = pin_checkin(client, token, code, value)  # type: ignore[arg-type]
     assert r.status_code == 200, r.text
     return r.json()["data"]  # type: ignore[no-any-return]
 
@@ -98,9 +99,7 @@ def test_clock_offset_beyond_a_week_pauses_checkin(ready: Harness) -> None:
     ready.runtime.clock_trust.record_sync(wall + timedelta(days=8), wall, wall)
     with ready.client() as client:
         token = kiosk_token(client)
-        r = client.post(
-            "/checkin/pin", json={"studentCode": "C100", "pin": STUDENT_PIN}, headers=auth(token)
-        )
+        r = pin_checkin(client, token)
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "clock_untrusted"
 
@@ -141,9 +140,7 @@ def test_device_wide_lockout_and_staff_unlock(ready: Harness) -> None:
         codes = [f"X{i:03d}" for i in range(20)]
         for code in codes:
             pin(client, token, code=code, value="000000")
-        r = client.post(
-            "/checkin/pin", json={"studentCode": "C100", "pin": STUDENT_PIN}, headers=auth(token)
-        )
+        r = pin_checkin(client, token)
         assert r.status_code == 423
         assert r.json()["error"]["code"] == "kiosk_locked"
 
@@ -151,11 +148,7 @@ def test_device_wide_lockout_and_staff_unlock(ready: Harness) -> None:
     try:
         with restarted.client() as client:
             token = kiosk_token(client)
-            r = client.post(
-                "/checkin/pin",
-                json={"studentCode": "C100", "pin": STUDENT_PIN},
-                headers=auth(token),
-            )
+            r = pin_checkin(client, token)
             assert r.status_code == 423, "device lock survives restart"
             elevate = client.post(
                 "/elevate",
@@ -188,9 +181,7 @@ def test_no_session_open(ready: Harness) -> None:
     ready.clock.advance(3 * 3600)
     with ready.client() as client:
         token = kiosk_token(client)
-        r = client.post(
-            "/checkin/pin", json={"studentCode": "C100", "pin": STUDENT_PIN}, headers=auth(token)
-        )
+        r = pin_checkin(client, token)
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "no_active_session"
 
@@ -248,11 +239,7 @@ def test_grant_expiry_stops_checkins_but_not_sync(ready: Harness) -> None:
         token = kiosk_token(client)
         pin(client, token)
         ready.clock.advance(73 * 3600)
-        r = client.post(
-            "/checkin/pin",
-            json={"studentCode": "C200", "pin": STUDENT_PIN},
-            headers=auth(kiosk_token(client)),
-        )
+        r = pin_checkin(client, kiosk_token(client), "C200")
     assert r.status_code == 409
     assert r.json()["error"]["code"] == "offline_authorisation_expired"
     assert len(ready.runtime.events.due(ready.clock.wall() + timedelta(days=1))) == 1

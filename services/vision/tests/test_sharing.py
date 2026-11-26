@@ -13,12 +13,8 @@ import respx
 from attendai_vision.config import Settings
 from attendai_vision.recognition.provider import Template
 from attendai_vision.security import sealing
-from attendai_vision.security.keystore import DEVICE_CREDENTIAL
-from attendai_vision.services import device as dev
 from attendai_vision.services.sharing import SHARING_KEY, decode_templates, encode_templates
-from attendai_vision.storage import kv
 from tests.conftest import (
-    KID,
     ORG_ID,
     SERVER,
     FakeClock,
@@ -26,6 +22,7 @@ from tests.conftest import (
     ServerKeys,
     build_harness,
     install_roster,
+    pair,
     roster_payload,
 )
 
@@ -36,18 +33,6 @@ MODEL = "sface-2021dec"
 def templates(seed: int, n: int = 3) -> tuple[Template, ...]:
     rng = np.random.default_rng(seed)
     return tuple(Template(MODEL, 1, rng.normal(size=128).astype(np.float32)) for _ in range(n))
-
-
-def pair_as(h: Harness, device_id: str, admin_hash: str) -> None:
-    with h.runtime.db.session() as s:
-        kv.put(s, dev.DEVICE_ID, device_id)
-        kv.put(s, dev.ORGANIZATION_ID, ORG_ID)
-        kv.put(s, dev.ORGANIZATION_NAME, "Test Org")
-        kv.put(s, dev.DEVICE_NAME, device_id)
-        kv.put_json(s, dev.SIGNING_KEYS, {KID: h.keys.public_b64})
-        kv.put(s, dev.ADMIN_HASH, admin_hash)
-    h.secrets.set(DEVICE_CREDENTIAL, f"adc_{device_id}_secret")
-    h.runtime.clock_trust.record_sync(h.clock.wall(), h.clock.wall(), h.clock.wall())
 
 
 def sharing_roster(
@@ -116,8 +101,8 @@ def kiosks(
 
     a = build_harness(settings("a"), clock, keys)
     b = build_harness(settings("b"), clock, keys)
-    pair_as(a, "dev_a", admin_hash)
-    pair_as(b, "dev_b", admin_hash)
+    pair(a, admin_hash, "dev_a")
+    pair(b, admin_hash, "dev_b")
     yield a, b
     a.runtime.close()
     b.runtime.close()

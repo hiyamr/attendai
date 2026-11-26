@@ -29,12 +29,6 @@ MAX_CANDIDATES = 60
 class Identification:
     student_id: str | None
     reason: str | None
-    best_mean: float | None = None
-    runner_up_mean: float | None = None
-
-    @property
-    def identified(self) -> bool:
-        return self.student_id is not None
 
 
 def identify_policy(base: VerificationPolicy) -> VerificationPolicy:
@@ -67,7 +61,7 @@ def identify(
     best_id, best_mean = ranked[0]
     runner_up = ranked[1][1] if len(ranked) > 1 else None
     if len(accepted) != 1 or accepted[0] != best_id:
-        return Identification(None, "not_identified", best_mean, runner_up)
+        return Identification(None, "not_identified")
     if runner_up is not None and best_mean - runner_up < min_gap:
-        return Identification(None, "not_identified", best_mean, runner_up)
-    return Identification(best_id, None, best_mean, runner_up)
+        return Identification(None, "not_identified")
+    return Identification(best_id, None)

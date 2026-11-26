@@ -1,6 +1,6 @@
-from typing import Any, Self
+from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class _Body(BaseModel):
@@ -23,18 +23,8 @@ class GrantBody(_Body):
 
 
 class ElevateBody(_Body):
-    grant: str | None = Field(default=None, max_length=8192)
-    staffCode: str | None = Field(default=None, min_length=1, max_length=32)
-    passphrase: str | None = Field(default=None, max_length=256)
-
-    @model_validator(mode="after")
-    def _one_form(self) -> Self:
-        has_grant = self.grant is not None
-        has_any_personal = self.staffCode is not None or self.passphrase is not None
-        has_personal = self.staffCode is not None and self.passphrase is not None
-        if has_grant == has_any_personal or (has_any_personal and not has_personal):
-            raise ValueError("send either a grant or a staffCode and passphrase")
-        return self
+    staffCode: str = Field(min_length=1, max_length=32)
+    passphrase: str = Field(max_length=256)
 
 
 class FaceStartBody(_Body):

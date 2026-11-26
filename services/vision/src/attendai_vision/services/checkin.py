@@ -56,11 +56,7 @@ class CheckinService:
 
     def guard(self) -> ClockStatus:
         """Raise unless the device may record check-ins right now."""
-        info = self._device.load()
-        if not info.paired:
-            raise ApiError(409, "not_paired", "This device has not been paired yet.")
-        if info.revoked:
-            raise ApiError(403, "device_revoked", "This device has been revoked.")
+        self._device.require_paired()
         status = self._clock_trust.status()
         if not status.trusted:
             raise ApiError(

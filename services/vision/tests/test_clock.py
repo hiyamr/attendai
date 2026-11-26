@@ -1,15 +1,13 @@
 from datetime import timedelta
 
 from attendai_vision.security.clock import ClockTrust
-from tests.conftest import STUDENT_PIN, Harness, auth, install_roster, kiosk_token, roster_payload
+from tests.conftest import Harness, install_roster, kiosk_token, pin_checkin, roster_payload
 
 
 def _pin(h: Harness) -> tuple[int, dict[str, object]]:
     with h.client() as client:
         token = kiosk_token(client)
-        r = client.post(
-            "/checkin/pin", json={"studentCode": "C100", "pin": STUDENT_PIN}, headers=auth(token)
-        )
+        r = pin_checkin(client, token)
     return r.status_code, r.json()
 
 

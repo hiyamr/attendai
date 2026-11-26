@@ -31,7 +31,6 @@ class TokenInfo:
     expires_at: datetime
     expires_monotonic: float
     actor_member_id: str | None = None
-    actor_name: str | None = field(default=None, repr=False)
 
     @property
     def elevated(self) -> bool:
@@ -56,7 +55,6 @@ class TokenStore:
         ttl: timedelta,
         *,
         actor_member_id: str | None = None,
-        actor_name: str | None = None,
     ) -> IssuedToken:
         token = secrets.token_urlsafe(32)
         info = TokenInfo(
@@ -66,7 +64,6 @@ class TokenStore:
             expires_at=self._clock.wall() + ttl,
             expires_monotonic=self._clock.monotonic() + ttl.total_seconds(),
             actor_member_id=actor_member_id,
-            actor_name=actor_name,
         )
         with self._lock:
             self._purge()

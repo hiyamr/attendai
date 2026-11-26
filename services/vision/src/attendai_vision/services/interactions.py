@@ -43,7 +43,7 @@ from attendai_vision.services.audit import AuditLog
 from attendai_vision.services.checkin import CheckinService, kiosk_locked, rejected
 from attendai_vision.services.consent_freshness import ConsentFreshness
 from attendai_vision.services.lockout import LockoutService
-from attendai_vision.services.roster import RosterService
+from attendai_vision.services.roster import RosterService, SessionRecord
 from attendai_vision.services.sharing import FaceSharing
 from attendai_vision.services.templates import TemplateStore
 from attendai_vision.timeutil import Clock, iso
@@ -107,7 +107,7 @@ def camera_unavailable() -> ApiError:
 
 
 def camera_busy() -> ApiError:
-    return ApiError(409, "camera_busy", "The camera is already in use.")
+    return ApiError(409, "camera_busy", "The camera is in use. Finish the current check-in first.")
 
 
 @dataclass(eq=False)
@@ -207,7 +207,10 @@ class InteractionManager:
             raise models_unavailable()
         return detector, provider
 
-    def start_checkin(self, student_code: str, owner: str) -> dict[str, Any]:
+    def _face_checkin_ready(
+        self,
+    ) -> tuple[list[SessionRecord], BiometricProvider, HeadTurnChallenge | None]:
+        """Checks shared by both face check-ins before the camera opens."""
         status = self._checkin.guard()
         settings = self._roster.settings()
         if not settings.faceEnabled or not self._consent.face_allowed():
@@ -216,6 +219,10 @@ class InteractionManager:
         if self._lockouts.device_locked():
             raise kiosk_locked()
         sessions = self._checkin.open_sessions(status)
+        return sessions, provider, HeadTurnChallenge() if settings.livenessEnabled else None
+
+    def start_checkin(self, student_code: str, owner: str) -> dict[str, Any]:
+        sessions, provider, liveness = self._face_checkin_ready()
         student = self._roster.student_by_code(student_code)
         if (
             student is None
@@ -227,19 +234,11 @@ class InteractionManager:
             == 0
         ):
             raise face_unavailable()
-        liveness = HeadTurnChallenge() if settings.livenessEnabled else None
         return self._start("checkin", student.id, owner, CHECKIN_TTL_S, liveness, None)
 
     def start_identify(self, owner: str) -> dict[str, Any]:
         """Tap-to-start face check-in without a code, limited to the open sessions' groups."""
-        status = self._checkin.guard()
-        settings = self._roster.settings()
-        if not settings.faceEnabled or not self._consent.face_allowed():
-            raise face_unavailable()
-        _, provider = self._models()
-        if self._lockouts.device_locked():
-            raise kiosk_locked()
-        sessions = self._checkin.open_sessions(status)
+        sessions, provider, liveness = self._face_checkin_ready()
         expected = {sid for x in sessions for sid in x.expected_student_ids}
         enrolled = self._templates.enrolled_student_ids(
             provider.model_id, provider.template_version
@@ -253,7 +252,6 @@ class InteractionManager:
         )
         if not candidates or len(candidates) > MAX_CANDIDATES:
             raise identify_unavailable()
-        liveness = HeadTurnChallenge() if settings.livenessEnabled else None
         return self._start(
             "identify", "", owner, CHECKIN_TTL_S, liveness, None, candidates=candidates
         )
@@ -495,7 +493,8 @@ class InteractionManager:
             it.result = result
             return result
 
-    def _decide_checkin(self, it: Interaction) -> dict[str, Any]:
+    def _samples(self, it: Interaction) -> tuple[list[Embedding], bool, str | None]:
+        """The captured samples, whether a second face was in view, and why they fall short."""
         with it.lock:
             ready = it.samples_ready
             samples = list(it.samples)
@@ -503,11 +502,19 @@ class InteractionManager:
             reason = None if ready else self._failure_reason(it)
         if it.camera_failed and not ready:
             raise camera_unavailable()
-        if reason is not None:
-            return rejected(reason)
+        return samples, multiple, reason
+
+    def _loaded_provider(self) -> BiometricProvider:
         provider = self._provider()
         if provider is None:
             raise models_unavailable()
+        return provider
+
+    def _decide_checkin(self, it: Interaction) -> dict[str, Any]:
+        samples, multiple, reason = self._samples(it)
+        if reason is not None:
+            return rejected(reason)
+        provider = self._loaded_provider()
         status = self._checkin.guard()
         sessions = self._checkin.open_sessions(status)
         student = self._roster.student(it.student_id)
@@ -516,11 +523,9 @@ class InteractionManager:
         session = self._checkin.session_for(sessions, student.id)
         if session is None:
             return rejected("not_expected")
-        templates = [
-            t
-            for t in self._templates.load(student.id)
-            if t.model_id == provider.model_id and t.template_version == provider.template_version
-        ]
+        templates = self._templates.load_compatible(
+            [student.id], provider.model_id, provider.template_version
+        ).get(student.id)
         if not templates:
             return rejected("not_matched")
         threshold = effective_threshold(self._face_threshold, self._roster.settings().faceThreshold)
@@ -534,18 +539,10 @@ class InteractionManager:
         return self._checkin.record(student, session, "face", status)
 
     def _decide_identify(self, it: Interaction) -> dict[str, Any]:
-        with it.lock:
-            ready = it.samples_ready
-            samples = list(it.samples)
-            multiple = it.multiple_faces_last
-            reason = None if ready else self._failure_reason(it)
-        if it.camera_failed and not ready:
-            raise camera_unavailable()
+        samples, multiple, reason = self._samples(it)
         if reason is not None:
             return rejected(reason)
-        provider = self._provider()
-        if provider is None:
-            raise models_unavailable()
+        provider = self._loaded_provider()
         status = self._checkin.guard()
         sessions = self._checkin.open_sessions(status)
         expected = {sid for x in sessions for sid in x.expected_student_ids}
@@ -555,16 +552,12 @@ class InteractionManager:
             for s in self._roster.students(list(it.candidates))
             if s.biometric_consent and s.id in expected
         }
-        scores: dict[str, list[float]] = {}
-        for student_id in students:
-            templates = [
-                t
-                for t in self._templates.load(student_id)
-                if t.model_id == provider.model_id
-                and t.template_version == provider.template_version
-            ]
-            if templates:
-                scores[student_id] = frame_scores(provider, samples, templates)
+        compatible = self._templates.load_compatible(
+            list(students), provider.model_id, provider.template_version
+        )
+        scores = {
+            sid: frame_scores(provider, samples, templates) for sid, templates in compatible.items()
+        }
         threshold = effective_threshold(self._face_threshold, self._roster.settings().faceThreshold)
         result = identify(
             scores,
@@ -595,16 +588,10 @@ class InteractionManager:
             return result
 
     def _decide_enrolment(self, it: Interaction) -> dict[str, Any]:
-        with it.lock:
-            samples = list(it.samples)
-            reason = None if it.samples_ready else self._failure_reason(it)
-        if it.camera_failed and reason is not None:
-            raise camera_unavailable()
+        samples, _, reason = self._samples(it)
         if reason is not None:
             return {"result": "rejected", "reason": reason}
-        provider = self._provider()
-        if provider is None:
-            raise models_unavailable()
+        provider = self._loaded_provider()
         student = self._roster.student(it.student_id)
         if student is None or not student.biometric_consent:
             return {"result": "rejected", "reason": "consent_required"}

@@ -53,7 +53,7 @@ def status(runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
             "organizationName": info.organization_name,
             "paired": info.paired,
             "revoked": info.revoked,
-            "online": runtime.sync.online(),
+            "online": runtime.sync.online(info),
             "lastSyncAt": iso(info.last_sync_at) if info.last_sync_at else None,
             "pendingCount": counts["pending"],
             "quarantinedCount": counts["quarantined"],

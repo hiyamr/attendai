@@ -1,11 +1,16 @@
+import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime
+from typing import Literal
 
-from sqlalchemy.orm import Session
+from sqlalchemy import select
 
+from attendai_vision.errors import ApiError
+from attendai_vision.services.lockout import KIOSK_LOCKED_KEY
 from attendai_vision.storage import kv
 from attendai_vision.storage.db import Database
+from attendai_vision.storage.models import DeviceConfig
 from attendai_vision.timeutil import iso, parse_iso
 
 INSTALL_ID = "install_id"
@@ -17,7 +22,6 @@ SIGNING_KEYS = "signing_keys"
 ADMIN_HASH = "admin_passphrase_hash"
 CAMERA_INDEX = "camera_index"
 REVOKED = "revoked"
-KIOSK_LOCKED = "kiosk_locked"
 KEY_CHECK = "key_check"
 LAST_SYNC_AT = "last_sync_at"
 LAST_CONTACT_AT = "last_contact_at"
@@ -32,11 +36,24 @@ PAIRING_KEYS = (
     SIGNING_KEYS,
     ADMIN_HASH,
     REVOKED,
-    KIOSK_LOCKED,
+    KIOSK_LOCKED_KEY,
     LAST_SYNC_AT,
     LAST_CONTACT_AT,
     ROSTER_ETAG,
     CONSENT_CONFIRMED_AT,
+)
+_INFO_KEYS = (
+    INSTALL_ID,
+    DEVICE_ID,
+    ORGANIZATION_ID,
+    ORGANIZATION_NAME,
+    DEVICE_NAME,
+    SIGNING_KEYS,
+    REVOKED,
+    CAMERA_INDEX,
+    LAST_SYNC_AT,
+    LAST_CONTACT_AT,
+    ROSTER_ETAG,
 )
 
 
@@ -50,7 +67,6 @@ class DeviceInfo:
     signing_keys: dict[str, str] = field(repr=False)
     revoked: bool
     camera_index: int | None
-    kiosk_locked: bool
     last_sync_at: datetime | None
     last_contact_at: datetime | None
     roster_etag: str | None
@@ -69,27 +85,41 @@ class DeviceStore:
 
     def load(self) -> DeviceInfo:
         with self._db.session() as s:
-            return self.load_in(s)
-
-    @staticmethod
-    def load_in(s: Session) -> DeviceInfo:
-        camera = kv.get(s, CAMERA_INDEX)
-        last_sync = kv.get(s, LAST_SYNC_AT)
-        last_contact = kv.get(s, LAST_CONTACT_AT)
+            v: dict[str, str] = dict(
+                s.execute(
+                    select(DeviceConfig.key, DeviceConfig.value).where(
+                        DeviceConfig.key.in_(_INFO_KEYS)
+                    )
+                ).all()
+            )
+        camera = v.get(CAMERA_INDEX)
+        last_sync = v.get(LAST_SYNC_AT)
+        last_contact = v.get(LAST_CONTACT_AT)
         return DeviceInfo(
-            install_id=kv.get(s, INSTALL_ID) or "",
-            device_id=kv.get(s, DEVICE_ID),
-            organization_id=kv.get(s, ORGANIZATION_ID),
-            organization_name=kv.get(s, ORGANIZATION_NAME),
-            device_name=kv.get(s, DEVICE_NAME),
-            signing_keys=kv.get_json(s, SIGNING_KEYS) or {},
-            revoked=kv.get(s, REVOKED) == "1",
+            install_id=v.get(INSTALL_ID) or "",
+            device_id=v.get(DEVICE_ID),
+            organization_id=v.get(ORGANIZATION_ID),
+            organization_name=v.get(ORGANIZATION_NAME),
+            device_name=v.get(DEVICE_NAME),
+            signing_keys=json.loads(v.get(SIGNING_KEYS, "null")) or {},
+            revoked=v.get(REVOKED) == "1",
             camera_index=int(camera) if camera is not None else None,
-            kiosk_locked=kv.get(s, KIOSK_LOCKED) == "1",
             last_sync_at=parse_iso(last_sync) if last_sync else None,
             last_contact_at=parse_iso(last_contact) if last_contact else None,
-            roster_etag=kv.get(s, ROSTER_ETAG),
+            roster_etag=v.get(ROSTER_ETAG),
         )
+
+    def require_paired(
+        self, *, revoked: Literal["error", "unpaired", "ok"] = "error"
+    ) -> DeviceInfo:
+        """Raise unless the device is paired; ``revoked`` picks how a revoked device answers."""
+        info = self.load()
+        unpaired = not info.paired or info.organization_id is None
+        if unpaired or (info.revoked and revoked == "unpaired"):
+            raise ApiError(409, "not_paired", "This device is not paired.")
+        if info.revoked and revoked == "error":
+            raise ApiError(403, "device_revoked", "This device has been revoked.")
+        return info
 
     def admin_hash(self) -> str | None:
         with self._db.session() as s:

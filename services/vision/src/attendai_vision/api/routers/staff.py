@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
@@ -78,8 +79,14 @@ async def enrol_start(
     if known is None or not known.biometric_consent:
         # The student, their session or their consent may have changed on the server moments ago.
         await runtime.sync.refresh_roster()
+    # Opening the camera blocks, so keep it off the event loop.
     return ok(
-        runtime.interactions.start_enrolment(body.studentId, token.digest, token.actor_member_id)
+        await asyncio.to_thread(
+            runtime.interactions.start_enrolment,
+            body.studentId,
+            token.digest,
+            token.actor_member_id,
+        )
     )
 
 

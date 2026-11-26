@@ -5,25 +5,21 @@ from fastapi import APIRouter
 from attendai_vision.api.deps import DeviceAdminToken, RecoveryToken, RuntimeDep
 from attendai_vision.api.schemas import CameraBody, RecoveryBody, ok
 from attendai_vision.camera.base import CameraBusyError
-from attendai_vision.errors import ApiError
 from attendai_vision.services import device as dev
+from attendai_vision.services.interactions import camera_busy
 from attendai_vision.timeutil import iso
 
 router = APIRouter()
 
 
-def _busy() -> ApiError:
-    return ApiError(409, "camera_busy", "The camera is in use. Finish the current check-in first.")
-
-
 @router.get("/cameras")
 def cameras(runtime: RuntimeDep, _token: DeviceAdminToken) -> dict[str, Any]:
     if runtime.interactions.active:
-        raise _busy()
+        raise camera_busy()
     try:
         found = runtime.camera.discover()
     except CameraBusyError as exc:
-        raise _busy() from exc
+        raise camera_busy() from exc
     return ok(
         {
             "cameras": [
@@ -43,11 +39,11 @@ def sharing(runtime: RuntimeDep, _token: DeviceAdminToken) -> dict[str, Any]:
 @router.put("/camera")
 def select_camera(body: CameraBody, runtime: RuntimeDep, token: DeviceAdminToken) -> dict[str, Any]:
     if runtime.interactions.active:
-        raise _busy()
+        raise camera_busy()
     try:
         runtime.camera.select(body.index)
     except CameraBusyError as exc:
-        raise _busy() from exc
+        raise camera_busy() from exc
     runtime.device.set_value(dev.CAMERA_INDEX, str(body.index))
     runtime.audit.record("camera_changed", token.actor_member_id, {"index": body.index})
     return ok({"selected": body.index})

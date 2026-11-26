@@ -236,13 +236,7 @@ def test_liveness_challenge_when_enabled(
             ready.clock.wall(),
             pin_hash=pin_hash,
             version="v2",
-            settings={
-                "faceEnabled": True,
-                "pinEnabled": True,
-                "manualEnabled": True,
-                "livenessEnabled": True,
-                "faceThreshold": None,
-            },
+            settings={"livenessEnabled": True},
         ),
     )
     # The fake face looks straight ahead and never turns: the challenge started but wasn't done.
@@ -263,13 +257,7 @@ def test_face_feature_disabled(
             ready.clock.wall(),
             pin_hash=pin_hash,
             version="v3",
-            settings={
-                "faceEnabled": False,
-                "pinEnabled": True,
-                "manualEnabled": True,
-                "livenessEnabled": False,
-                "faceThreshold": None,
-            },
+            settings={"faceEnabled": False},
         ),
     )
     r = client.post("/checkin/face/start", json={"studentCode": "C100"}, headers=auth(kiosk))

@@ -118,13 +118,13 @@ class CameraManager:
                 return "unavailable", name
             return "ready", name
 
-    def select(self, index: int, name: str | None = None) -> None:
+    def select(self, index: int) -> None:
         with self._lock:
             if self._owner is not None:
                 raise CameraBusyError("camera is in use")
             self._close_locked()
             self._selected = index
-            self._name = name
+            self._name = None
             self._last_error = False
 
     def acquire(self, owner: str) -> CameraSource:
@@ -162,6 +162,8 @@ class CameraManager:
     def mark_failed(self) -> None:
         with self._lock:
             self._last_error = True
+            # Drop the dead handle so the next acquire reopens the device.
+            self._close_locked()
 
     def _idle_close(self) -> None:
         with self._lock:

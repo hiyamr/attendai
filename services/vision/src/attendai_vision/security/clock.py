@@ -31,7 +31,6 @@ class Grant:
 @dataclass(frozen=True)
 class ClockStatus:
     trusted: bool
-    synced: bool
     now: datetime
     offset_ms: int
     offline_elapsed: timedelta | None
@@ -103,7 +102,6 @@ class ClockTrust:
                 self._persist(wall)
             return ClockStatus(
                 trusted=not self._untrusted,
-                synced=self._last_server is not None,
                 now=now,
                 offset_ms=self._offset_ms,
                 offline_elapsed=elapsed,

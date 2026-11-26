@@ -19,10 +19,10 @@ from tests.conftest import (
     KID,
     ORG_ID,
     SERVER,
-    STUDENT_PIN,
     Harness,
     auth,
     kiosk_token,
+    pin_checkin,
     roster_payload,
 )
 
@@ -89,9 +89,7 @@ class FakeServer:
 async def test_queue_survives_restart(ready: Harness) -> None:
     with ready.client() as client:
         token = kiosk_token(client)
-        r = client.post(
-            "/checkin/pin", json={"studentCode": "C100", "pin": STUDENT_PIN}, headers=auth(token)
-        )
+        r = pin_checkin(client, token)
         assert r.json()["data"]["result"] == "checked_in"
     restarted = ready.restart()
     try:

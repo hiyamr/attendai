@@ -25,8 +25,9 @@ def _bearer(authorization: str | None) -> str:
     return token.strip()
 
 
-def require(scope: str | None) -> Callable[..., TokenInfo]:
-    """Dependency that resolves the bearer token and checks one scope (None: any scope)."""
+def require(*scopes: str) -> Callable[..., TokenInfo]:
+    """Dependency that resolves the bearer token and accepts it if it holds at least one of
+    ``scopes`` (none given: any valid token)."""
 
     def dependency(
         runtime: RuntimeDep,
@@ -35,34 +36,17 @@ def require(scope: str | None) -> Callable[..., TokenInfo]:
         info = runtime.tokens.resolve(_bearer(authorization))
         if info is None:
             raise unauthorized()
-        if scope is not None and scope not in info.scopes:
+        if scopes and not info.scopes.intersection(scopes):
             raise forbidden_scope()
         return info
 
     return dependency
 
 
-def require_any(*scopes: str) -> Callable[..., TokenInfo]:
-    """Dependency that accepts a token holding at least one of the given scopes."""
-
-    def dependency(
-        runtime: RuntimeDep,
-        authorization: Annotated[str | None, Header()] = None,
-    ) -> TokenInfo:
-        info = runtime.tokens.resolve(_bearer(authorization))
-        if info is None:
-            raise unauthorized()
-        if not info.scopes.intersection(scopes):
-            raise forbidden_scope()
-        return info
-
-    return dependency
-
-
-AnyToken = Annotated[TokenInfo, Depends(require(None))]
+AnyToken = Annotated[TokenInfo, Depends(require())]
 KioskToken = Annotated[TokenInfo, Depends(require("kiosk"))]
 StaffToken = Annotated[TokenInfo, Depends(require("staff"))]
 BiometricAdminToken = Annotated[TokenInfo, Depends(require("biometric_admin"))]
 DeviceAdminToken = Annotated[TokenInfo, Depends(require("device_admin"))]
 RecoveryToken = Annotated[TokenInfo, Depends(require("recovery"))]
-StaffOrBiometricToken = Annotated[TokenInfo, Depends(require_any("staff", "biometric_admin"))]
+StaffOrBiometricToken = Annotated[TokenInfo, Depends(require("staff", "biometric_admin"))]

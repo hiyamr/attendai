@@ -39,7 +39,6 @@ class Decision:
     outcome: Outcome
     reason: str | None
     matching_frames: int
-    best_score: float | None
 
     @property
     def accepted(self) -> bool:
@@ -70,15 +69,15 @@ def decide(
     multiple_faces: bool = False,
 ) -> Decision:
     if multiple_faces:
-        return Decision("reject", "multiple_faces", 0, None)
+        return Decision("reject", "multiple_faces", 0)
     if len(scores) < policy.required_frames:
-        return Decision("reject", "timeout", 0, max(scores) if scores else None)
+        return Decision("reject", "timeout", 0)
     window = list(scores)[-policy.required_frames :]
     best = max(window)
     matching = sum(1 for s in window if s >= policy.threshold)
     if matching >= policy.min_matching_frames and best >= policy.threshold + policy.margin:
-        return Decision("accept", None, matching, best)
+        return Decision("accept", None, matching)
     if matching == 0:
-        return Decision("reject", "not_matched", 0, best)
+        return Decision("reject", "not_matched", 0)
     # Some frames matched but not convincingly: never accept, ask the person to retry.
-    return Decision("uncertain", "not_matched", matching, best)
+    return Decision("uncertain", "not_matched", matching)

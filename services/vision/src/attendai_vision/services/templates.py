@@ -47,21 +47,34 @@ class TemplateStore:
             rows = s.scalars(
                 select(BiometricTemplate).where(BiometricTemplate.student_id == student_id)
             ).all()
-            templates: list[Template] = []
+            return [self._decrypt(row) for row in rows]
+
+    def _decrypt(self, row: BiometricTemplate) -> Template:
+        raw = self._cipher.decrypt(
+            row.nonce,
+            row.ciphertext,
+            _aad(row.id, row.student_id, row.model_id, row.template_version),
+        )
+        return Template(
+            row.model_id, row.template_version, np.frombuffer(raw, dtype="<f4").astype(np.float32)
+        )
+
+    def load_compatible(
+        self, student_ids: list[str], model_id: str, version: int
+    ) -> dict[str, list[Template]]:
+        """This model's templates by student, in one query. Students without any are left out."""
+        by_student: dict[str, list[Template]] = {}
+        with self._db.session() as s:
+            rows = s.scalars(
+                select(BiometricTemplate).where(
+                    BiometricTemplate.student_id.in_(student_ids),
+                    BiometricTemplate.model_id == model_id,
+                    BiometricTemplate.template_version == version,
+                )
+            ).all()
             for row in rows:
-                raw = self._cipher.decrypt(
-                    row.nonce,
-                    row.ciphertext,
-                    _aad(row.id, row.student_id, row.model_id, row.template_version),
-                )
-                templates.append(
-                    Template(
-                        row.model_id,
-                        row.template_version,
-                        np.frombuffer(raw, dtype="<f4").astype(np.float32),
-                    )
-                )
-            return templates
+                by_student.setdefault(row.student_id, []).append(self._decrypt(row))
+        return by_student
 
     def compatible_count(self, student_id: str, model_id: str, version: int) -> int:
         with self._db.session() as s:

@@ -108,9 +108,7 @@ class Runtime:
         self.db = Database(self.settings.database_path)
         self.device = DeviceStore(self.db)
         info = self.device.load()
-        key = load_or_create_data_key(self.secrets, create=True)
-        assert key is not None
-        self.cipher = FieldCipher(key)
+        self.cipher = FieldCipher(load_or_create_data_key(self.secrets))
         _verify_key(self.db, self.cipher)
         if self.models is None:
             self.models = load_models(self.settings)

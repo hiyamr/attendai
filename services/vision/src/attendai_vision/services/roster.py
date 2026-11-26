@@ -215,11 +215,6 @@ class RosterService:
             data.get("staffCode"),
         )
 
-    def staff(self, member_id: str) -> StaffRecord | None:
-        with self._db.session() as s:
-            row = s.get(RosterStaff, member_id)
-            return self._decode_staff(row) if row is not None else None
-
     def staff_by_code(self, code: str) -> StaffRecord | None:
         """Staff member with this staff ID. Codes are compared without case or spaces."""
         wanted = normalise_code(code)

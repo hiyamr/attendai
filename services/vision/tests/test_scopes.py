@@ -26,7 +26,7 @@ ENDPOINTS: list[tuple[str, str, dict[str, Any] | None, str | None]] = [
     ("POST", "/checkin/face/x/verify", None, "kiosk"),
     ("POST", "/interactions/x/cancel", {}, "kiosk"),
     ("POST", "/checkin/pin", {"studentCode": "C900", "pin": "000000"}, "kiosk"),
-    ("POST", "/elevate", {"grant": "a.b.c"}, "kiosk"),
+    ("POST", "/elevate", {"staffCode": "ZZ99", "passphrase": "wrong words"}, "kiosk"),
     ("POST", "/checkin/manual", {"studentId": "nobody"}, "staff"),
     ("GET", "/students", None, "staff"),
     ("GET", "/students?purpose=enrolment", None, "biometric_admin"),
@@ -242,9 +242,8 @@ def test_recovery_token_only_reaches_recovery(ready: Harness) -> None:
         assert r.json()["data"]["scopes"] == ["recovery"]
         token = r.json()["data"]["token"]
         assert client.get("/status", headers=auth(token)).status_code == 403
-        assert (
-            client.post("/elevate", json={"grant": "a.b.c"}, headers=auth(token)).status_code == 403
-        )
+        elevate = {"staffCode": "T100", "passphrase": STAFF_PIN}
+        assert client.post("/elevate", json=elevate, headers=auth(token)).status_code == 403
         with respx.mock:
             respx.post(f"{SERVER}/api/v1/device/recovery").mock(
                 return_value=httpx.Response(200, json={"data": {"accepted": 0}})

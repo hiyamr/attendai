@@ -94,7 +94,7 @@ DATA_KEY = "data-key"
 DEVICE_CREDENTIAL = "device-credential"
 
 
-def load_or_create_data_key(store: SecretStore, *, create: bool) -> bytes | None:
+def load_or_create_data_key(store: SecretStore) -> bytes:
     from attendai_vision.security.crypto import KEY_BYTES, generate_key
 
     encoded = store.get(DATA_KEY)
@@ -103,8 +103,6 @@ def load_or_create_data_key(store: SecretStore, *, create: bool) -> bytes | None
         if len(key) != KEY_BYTES:
             raise KeyringUnavailableError("The stored data key is malformed")
         return key
-    if not create:
-        return None
     key = generate_key()
     store.set(DATA_KEY, base64.b64encode(key).decode("ascii"))
     return key

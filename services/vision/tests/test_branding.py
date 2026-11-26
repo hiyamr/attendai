@@ -6,13 +6,6 @@ from attendai_vision.sync.engine import RosterRejectedError
 from tests.conftest import Harness, auth, install_roster, kiosk_token, roster_payload
 
 LOGO = "data:image/png;base64,iVBORw0KGgo="
-BASE = {
-    "faceEnabled": True,
-    "pinEnabled": True,
-    "manualEnabled": True,
-    "livenessEnabled": False,
-    "faceThreshold": None,
-}
 
 
 def test_branding_reaches_kiosk_status(ready: Harness, pin_hash: str) -> None:
@@ -28,7 +21,7 @@ def test_branding_reaches_kiosk_status(ready: Harness, pin_hash: str) -> None:
             ready.clock.wall(),
             pin_hash=pin_hash,
             version="v2",
-            settings={**BASE, "branding": branding},
+            settings={"branding": branding},
         ),
     )
     with ready.client() as client:
@@ -64,6 +57,6 @@ def test_unsafe_branding_is_refused(
                 ready.clock.wall(),
                 pin_hash=pin_hash,
                 version="v3",
-                settings={**BASE, "branding": branding},
+                settings={"branding": branding},
             ),
         )

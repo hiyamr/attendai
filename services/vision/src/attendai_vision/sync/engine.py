@@ -118,7 +118,6 @@ class SyncEngine:
         self._next_roster = 0.0
         self._next_push = 0.0
         self._heartbeat_failures = 0
-        self._roster_version_hint: str | None = None
         self._force_roster = False
         self._last_refresh: float | None = None
         self.last_error: str | None = None
@@ -134,10 +133,10 @@ class SyncEngine:
             await self._client.aclose()
             self._client = None
 
-    def online(self) -> bool:
+    def online(self, info: DeviceInfo | None = None) -> bool:
         if self.last_error == "server_unreachable":
             return False
-        info = self._device.load()
+        info = info or self._device.load()
         if info.last_contact_at is None:
             return False
         return self._clock.wall() - info.last_contact_at <= ONLINE_WINDOW
@@ -261,7 +260,6 @@ class SyncEngine:
         if meta is None or meta.roster_version != response.rosterVersion:
             # The server says our roster is out of date, so fetch it in full: a cached
             # "not modified" answer must not leave the kiosk on old names or settings.
-            self._roster_version_hint = response.rosterVersion
             self._next_roster = 0.0
             self._force_roster = True
         else:
@@ -405,11 +403,7 @@ class SyncEngine:
     # ---------------------------------------------------------- manual sync
 
     async def sync_now(self) -> SyncResult:
-        info = self._device.load()
-        if not info.paired:
-            raise ApiError(409, "not_paired", "This device has not been paired yet.")
-        if info.revoked:
-            raise ApiError(403, "device_revoked", "This device has been revoked.")
+        self._device.require_paired()
         async with self._lock:
             ok = await self._heartbeat_step()
             if self._device.load().revoked:
@@ -436,13 +430,12 @@ class SyncEngine:
         sent_at = self._clock.wall()
         try:
             response = await self.client.pair(body)
-        except ServerError as exc:
-            if exc.code == "invalid_code":
-                raise ApiError(400, "invalid_code", "That pairing code is not valid.") from exc
-            raise ApiError(502, "pairing_failed", "The server did not accept pairing.") from exc
-        except AmbiguousError as exc:
-            raise ApiError(
-                502, "server_unreachable", "The AttendAI server is unreachable."
+        except (ServerError, AmbiguousError) as exc:
+            raise _server_error(
+                exc,
+                "That pairing code is not valid.",
+                "pairing_failed",
+                "The server did not accept pairing.",
             ) from exc
         received_at = self._clock.wall()
         keys = {k.kid: k.publicKey for k in response.signingKeys}
@@ -453,7 +446,7 @@ class SyncEngine:
             raise ApiError(
                 502, "pairing_failed", "The server sent an invalid signing key."
             ) from exc
-        admin_hash = hash_secret(passphrase)
+        admin_hash = await asyncio.to_thread(hash_secret, passphrase)
         self._secrets.set(DEVICE_CREDENTIAL, response.credential)
         with self._db.session() as s:
             kv.remove(s, *dev.PAIRING_KEYS)
@@ -510,14 +503,13 @@ class SyncEngine:
         }
         try:
             response = await self.client.recovery(body)
-        except ServerError as exc:
-            if exc.code == "invalid_code":
-                raise ApiError(400, "invalid_code", "That recovery code is not valid.") from exc
-            raise ApiError(502, "recovery_failed", "The server did not accept the upload.") from exc
-        except AmbiguousError as exc:
+        except (ServerError, AmbiguousError) as exc:
             # Not confirmed: the quarantine is kept intact.
-            raise ApiError(
-                502, "server_unreachable", "The AttendAI server is unreachable."
+            raise _server_error(
+                exc,
+                "That recovery code is not valid.",
+                "recovery_failed",
+                "The server did not accept the upload.",
             ) from exc
         deleted = self._events.delete_quarantined([str(p["eventId"]) for p in payloads])
         self._audit.record(
@@ -526,6 +518,16 @@ class SyncEngine:
             {"uploaded": deleted, "accepted": response.accepted},
         )
         return deleted
+
+
+def _server_error(
+    exc: ServerError | AmbiguousError, invalid_message: str, failed_code: str, failed_message: str
+) -> ApiError:
+    if isinstance(exc, AmbiguousError):
+        return ApiError(502, "server_unreachable", "The AttendAI server is unreachable.")
+    if exc.code == "invalid_code":
+        return ApiError(400, "invalid_code", invalid_message)
+    return ApiError(502, failed_code, failed_message)
 
 
 class RosterRejectedError(Exception):

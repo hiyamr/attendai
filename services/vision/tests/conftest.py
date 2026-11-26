@@ -330,15 +330,15 @@ def harness(settings: Settings, clock: FakeClock, keys: ServerKeys) -> Iterator[
     h.runtime.close()
 
 
-def pair(h: Harness, admin_hash: str) -> None:
+def pair(h: Harness, admin_hash: str, device_id: str = DEVICE_ID) -> None:
     with h.runtime.db.session() as s:
-        kv.put(s, dev.DEVICE_ID, DEVICE_ID)
+        kv.put(s, dev.DEVICE_ID, device_id)
         kv.put(s, dev.ORGANIZATION_ID, ORG_ID)
         kv.put(s, dev.ORGANIZATION_NAME, "Test Org")
         kv.put(s, dev.DEVICE_NAME, "Front desk")
         kv.put_json(s, dev.SIGNING_KEYS, {KID: h.keys.public_b64})
         kv.put(s, dev.ADMIN_HASH, admin_hash)
-    h.secrets.set(DEVICE_CREDENTIAL, f"adc_{DEVICE_ID}_secret")
+    h.secrets.set(DEVICE_CREDENTIAL, f"adc_{device_id}_secret")
     h.runtime.clock_trust.record_sync(h.clock.wall(), h.clock.wall(), h.clock.wall())
 
 
@@ -396,13 +396,13 @@ def roster_payload(
             "issuedAt": iso(now),
             "expiresAt": iso(now + timedelta(hours=grant_hours)),
         },
-        "settings": settings
-        or {
+        "settings": {
             "faceEnabled": True,
             "pinEnabled": True,
             "manualEnabled": True,
             "livenessEnabled": False,
             "faceThreshold": None,
+            **(settings or {}),
         },
         "sessions": [session],
         "students": students,
@@ -487,9 +487,13 @@ def elevation_grant(
 
 def elevated_token(client: TestClient, h: Harness, kiosk: str, scope: str, nonce: str) -> str:
     grant = elevation_grant(h.keys, h.clock.wall(), [scope], nonce=nonce)
-    r = client.post("/elevate", json={"grant": grant}, headers=auth(kiosk))
+    r = client.post("/elevate/grant", json={"grant": grant}, headers=auth(kiosk))
     assert r.status_code == 200, r.text
     return str(r.json()["data"]["token"])
+
+
+def pin_checkin(client: TestClient, token: str, code: str = "C100", pin: str = STUDENT_PIN) -> Any:
+    return client.post("/checkin/pin", json={"studentCode": code, "pin": pin}, headers=auth(token))
 
 
 def auth(token: str) -> dict[str, str]:

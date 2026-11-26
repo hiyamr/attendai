@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from fastapi import APIRouter
@@ -77,9 +78,7 @@ async def pair(body: PairBody, runtime: RuntimeDep) -> dict[str, Any]:
 
 @router.post("/kiosk/unlock")
 def unlock(body: UnlockBody, runtime: RuntimeDep) -> dict[str, Any]:
-    info = runtime.device.load()
-    if not info.paired:
-        raise ApiError(409, "not_paired", "This device has not been paired yet.")
+    info = runtime.device.require_paired(revoked="ok")
     if not info.revoked:
         # Pairing was the setup step: the kiosk token can only check people in, so it opens without
         # a passphrase. Staff tools still need each person's own staff ID and passphrase.
@@ -115,27 +114,19 @@ def elevate_with_grant(body: GrantBody, runtime: RuntimeDep) -> dict[str, Any]:
     this device and a signed-in member, expires within minutes and can be used once, so it is a
     stronger credential than the kiosk token the other route also asks for.
     """
-    return _grant_token(runtime, body.grant)
-
-
-def _grant_token(runtime: Runtime, grant_jws: str) -> dict[str, Any]:
-    info = runtime.device.load()
-    if not info.paired or info.revoked or info.organization_id is None:
-        raise ApiError(409, "not_paired", "This device is not paired.")
+    info = runtime.device.require_paired(revoked="unpaired")
     try:
         grant = runtime.elevation.verify(
-            grant_jws,
+            body.grant,
             keys=info.signing_keys,
             device_id=info.device_id or "",
-            organization_id=info.organization_id,
+            organization_id=info.organization_id or "",
             now=runtime.clock_trust.status().now,
         )
     except ElevationError as exc:
         raise ApiError(403, "invalid_grant", "This staff authorisation is not valid.") from exc
     scopes = frozenset({KIOSK, *grant.scopes})
-    issued = runtime.tokens.issue(
-        scopes, ELEVATED_TTL, actor_member_id=grant.memberId, actor_name=grant.memberName
-    )
+    issued = runtime.tokens.issue(scopes, ELEVATED_TTL, actor_member_id=grant.memberId)
     runtime.audit.record(
         "elevation", grant.memberId, {"scopes": sorted(grant.scopes), "method": "grant"}
     )
@@ -153,13 +144,7 @@ ROLE_SCOPES: dict[str, frozenset[str]] = {
 
 @router.post("/elevate")
 async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) -> dict[str, Any]:
-    if body.grant is not None:
-        return _grant_token(runtime, body.grant)
-    info = runtime.device.load()
-    if not info.paired or info.revoked or info.organization_id is None:
-        raise ApiError(409, "not_paired", "This device is not paired.")
-    assert body.staffCode is not None
-    assert body.passphrase is not None
+    runtime.device.require_paired(revoked="unpaired")
     key = f"staff:{runtime.roster.code_lookup(body.staffCode)}"
     retry = runtime.lockouts.retry_after(key)
     if retry is not None:
@@ -170,7 +155,7 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
         await runtime.sync.refresh_roster()
         staff = runtime.roster.staff_by_code(body.staffCode)
     verifier = staff.pin_verifier if staff is not None else None
-    if staff is None or not verify_secret(verifier, body.passphrase):
+    if staff is None or not await asyncio.to_thread(verify_secret, verifier, body.passphrase):
         locked_for = runtime.lockouts.record_failure(key)
         if runtime.lockouts.record_device_failure():
             runtime.audit.record("kiosk_locked", None, {"reason": "staff_passphrase_failures"})
@@ -180,9 +165,7 @@ async def elevate(body: ElevateBody, runtime: RuntimeDep, _token: KioskToken) ->
     runtime.lockouts.record_success(key)
     granted = ROLE_SCOPES.get(staff.role, frozenset({STAFF}))
     scopes = frozenset({KIOSK, *granted})
-    issued = runtime.tokens.issue(
-        scopes, ELEVATED_TTL, actor_member_id=staff.member_id, actor_name=staff.name
-    )
+    issued = runtime.tokens.issue(scopes, ELEVATED_TTL, actor_member_id=staff.member_id)
     runtime.audit.record(
         "elevation", staff.member_id, {"scopes": sorted(granted), "method": "personal_passphrase"}
     )

@@ -7,9 +7,7 @@ from attendai_vision.security.jws import b64url_encode
 from attendai_vision.sync.engine import RosterRejectedError, SyncEngine
 from tests.conftest import (
     Harness,
-    auth,
     elevation_grant,
-    kiosk_token,
     roster_payload,
 )
 
@@ -78,8 +76,7 @@ def test_roster_with_wrong_type_rejected(ready: Harness) -> None:
 
 def _elevate(h: Harness, grant: str) -> tuple[int, dict[str, object]]:
     with h.client() as client:
-        kiosk = kiosk_token(client)
-        r = client.post("/elevate", json={"grant": grant}, headers=auth(kiosk))
+        r = client.post("/elevate/grant", json={"grant": grant})
     return r.status_code, r.json()
 
 
