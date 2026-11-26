@@ -1,5 +1,5 @@
-export const PIN_MIN_LENGTH = 6;
-export const PIN_MAX_LENGTH = 8;
+const PIN_MIN_LENGTH = 6;
+const PIN_MAX_LENGTH = 8;
 
 export function validatePin(pin: string): string | null {
 	if (!/^\d+$/.test(pin)) return "Use digits only.";

@@ -7,6 +7,7 @@ import {
 	evaluateDeviceEvent,
 	needsAttention,
 	summariseAttendance,
+	summaryFromCounts,
 } from "../src/attendance";
 
 const startsAt = new Date("2026-03-02T16:00:00Z");
@@ -150,6 +151,14 @@ describe("summariseAttendance", () => {
 	it("returns null rates when nothing is countable", () => {
 		expect(summariseAttendance([{ status: "excused" }]).rate).toBeNull();
 		expect(summariseAttendance([]).rate).toBeNull();
+	});
+
+	it("gives the same summary from database counts as from records", () => {
+		const statuses = ["present", "late", "absent", "excused", "not_recorded", "present"] as const;
+		const fromRecords = summariseAttendance(statuses.map((status) => ({ status })));
+		const fromCounts = summaryFromCounts({ expected: 6, present: 2, late: 1, absent: 1, excused: 1 });
+		expect(fromCounts).toEqual(fromRecords);
+		expect(fromCounts.notRecorded).toBe(1);
 	});
 });
 

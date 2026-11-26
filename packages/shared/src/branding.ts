@@ -1,3 +1,7 @@
+/** Group colour names. Kept here, free of zod, because public pages show group colours too. */
+export const GROUP_COLOURS = ["moss", "clay", "ink", "ochre", "plum", "slate"] as const;
+export type GroupColour = (typeof GROUP_COLOURS)[number];
+
 /**
  * Organisation themes. Owners pick colours, fonts, corner style, logos and an app name; the same
  * theme styles the dashboard, the kiosk, the consent page and emails. Only validated values reach
@@ -150,7 +154,7 @@ function fontStack(id: BrandFontId | null): string | null {
 }
 
 /** OKLCH lightness (0 to 1), chroma and hue (degrees) of a hex colour. */
-export function toOklch(hex: string): { l: number; c: number; h: number } {
+function toOklch(hex: string): { l: number; c: number; h: number } {
 	const lin = (i: number) => {
 		const v = Number.parseInt(hex.slice(i, i + 2), 16) / 255;
 		return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;

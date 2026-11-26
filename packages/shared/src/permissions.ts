@@ -1,4 +1,4 @@
-export const ROLES = ["owner", "admin", "tutor"] as const;
+const ROLES = ["owner", "admin", "tutor"] as const;
 export type Role = (typeof ROLES)[number];
 
 export const ROLE_LABELS: Record<Role, string> = {
@@ -101,7 +101,7 @@ export function hasOrganisationWideAccess(role: Role): boolean {
  * Which pages each role can open. The navigation, the settings tabs and the page guards all use
  * this, so a page is either shown and allowed, or hidden and denied. Longest prefix wins.
  */
-export const PAGE_ACCESS: { prefix: string; permission: Permission }[] = [
+const PAGE_ACCESS: { prefix: string; permission: Permission }[] = [
 	{ prefix: "/app/sessions/new", permission: "sessions.write" },
 	{ prefix: "/app/sessions", permission: "sessions.read" },
 	{ prefix: "/app/students/new", permission: "students.write" },
@@ -122,7 +122,7 @@ export const PAGE_ACCESS: { prefix: string; permission: Permission }[] = [
 	{ prefix: "/app/settings/exports", permission: "data.export" },
 ];
 
-export function pagePermission(path: string): Permission | null {
+function pagePermission(path: string): Permission | null {
 	const match = PAGE_ACCESS.filter(
 		(entry) => path === entry.prefix || path.startsWith(`${entry.prefix}/`),
 	).sort((a, b) => b.prefix.length - a.prefix.length)[0];

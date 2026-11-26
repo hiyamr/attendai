@@ -11,7 +11,7 @@ export const pairRequestSchema = z.object({
 });
 export type PairRequest = z.infer<typeof pairRequestSchema>;
 
-export const deviceEventSchema = z.object({
+const deviceEventSchema = z.object({
 	eventId: z.uuid(),
 	sessionId: z.string().min(1).max(64),
 	studentId: z.string().min(1).max(64),
@@ -31,7 +31,7 @@ export const eventBatchSchema = z.object({
 	events: z.array(deviceEventSchema).min(1).max(200),
 });
 
-export const eventResultSchema = z.object({
+const eventResultSchema = z.object({
 	eventId: z.string(),
 	outcome: z.enum(EVENT_OUTCOMES),
 	status: z.enum(["present", "late"]).nullable(),
@@ -39,7 +39,7 @@ export const eventResultSchema = z.object({
 });
 export type EventResult = z.infer<typeof eventResultSchema>;
 
-export const CAMERA_STATUSES = ["ready", "in_use", "unavailable", "not_configured"] as const;
+const CAMERA_STATUSES = ["ready", "in_use", "unavailable", "not_configured"] as const;
 
 /** A raw 32-byte X25519 public key or ephemeral key, base64 encoded. */
 const x25519Key = z.string().regex(/^[A-Za-z0-9+/]{43}=$/, "Expected a base64 X25519 key");
@@ -110,7 +110,7 @@ export const recoverySchema = z.object({
 	events: z.array(deviceEventSchema).max(5000),
 });
 
-export type RosterSession = {
+type RosterSession = {
 	id: string;
 	title: string;
 	groupName: string | null;
@@ -136,7 +136,7 @@ export type RosterStudent = {
 };
 
 /** Encrypted face templates for this kiosk's students, each with the key sealed to this kiosk. */
-export type RosterFaceTemplate = {
+type RosterFaceTemplate = {
 	studentId: string;
 	version: string;
 	nonce: string;
@@ -155,7 +155,7 @@ export type RosterFaceSharing = {
 	wrapRequests: { studentId: string; version: string; deviceId: string; publicKey: string }[];
 };
 
-export type RosterStaff = {
+type RosterStaff = {
 	memberId: string;
 	name: string;
 	role: "owner" | "admin" | "tutor";
@@ -165,7 +165,7 @@ export type RosterStaff = {
 };
 
 /** How the kiosk looks. The CSS has already been checked against the allowlist on the server. */
-export type RosterBranding = {
+type RosterBranding = {
 	colour: string | null;
 	logo: string | null;
 	welcome: string | null;

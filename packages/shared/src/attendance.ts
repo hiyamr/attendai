@@ -12,10 +12,9 @@ export const EVENT_OUTCOMES = [
 	"pending_review",
 	"conflict",
 ] as const;
-export type EventOutcome = (typeof EVENT_OUTCOMES)[number];
 
-export const SESSION_STATUSES = ["scheduled", "active", "completed", "cancelled"] as const;
-export type SessionStatus = (typeof SESSION_STATUSES)[number];
+const SESSION_STATUSES = ["scheduled", "active", "completed", "cancelled"] as const;
+type SessionStatus = (typeof SESSION_STATUSES)[number];
 
 export const STATUS_LABELS: Record<AttendanceDisplayStatus, string> = {
 	present: "Present",
@@ -34,7 +33,7 @@ export const METHOD_LABELS: Record<CheckInMethod, string> = {
 const MINUTE = 60_000;
 
 /** Maximum tolerated difference between a corrected device timestamp and the session window. */
-export const CLOCK_TOLERANCE_MS = 10 * MINUTE;
+const CLOCK_TOLERANCE_MS = 10 * MINUTE;
 
 export function lateAfter(startsAt: Date, lateThresholdMinutes: number): Date {
 	return new Date(startsAt.getTime() + lateThresholdMinutes * MINUTE);
@@ -48,7 +47,7 @@ export function classifyCheckIn(
 	return checkedInAt.getTime() > lateAfter(startsAt, lateThresholdMinutes).getTime() ? "late" : "present";
 }
 
-export type SessionWindow = {
+type SessionWindow = {
 	status: SessionStatus;
 	startsAt: Date;
 	windowOpensAt: Date;
@@ -56,7 +55,7 @@ export type SessionWindow = {
 	lateThresholdMinutes: number;
 };
 
-export type ExistingRecord = {
+type ExistingRecord = {
 	status: AttendanceStatus;
 	checkedInAt: Date | null;
 	manuallyOverridden: boolean;
@@ -161,24 +160,34 @@ export type AttendanceSummary = {
  * Callers must only pass records from sessions that are started or completed and not cancelled.
  */
 export function summariseAttendance(records: Iterable<CountableRecord>): AttendanceSummary {
-	const summary = { expected: 0, present: 0, late: 0, absent: 0, excused: 0, notRecorded: 0 };
+	const counts = { expected: 0, present: 0, late: 0, absent: 0, excused: 0 };
 	for (const record of records) {
-		summary.expected += 1;
-		if (record.status === "not_recorded") summary.notRecorded += 1;
-		else summary[record.status] += 1;
+		counts.expected += 1;
+		if (record.status !== "not_recorded") counts[record.status] += 1;
 	}
-	const attended = summary.present + summary.late;
-	const countable = summary.expected - summary.excused;
-	return {
-		...summary,
-		rate: countable > 0 ? attended / countable : null,
-		lateRate: attended > 0 ? summary.late / attended : null,
-	};
+	return summaryFromCounts(counts);
 }
 
-export function formatRate(rate: number | null, fractionDigits = 0): string {
-	if (rate === null) return "–";
-	return `${(rate * 100).toFixed(fractionDigits)}%`;
+/** The same maths from counts the database already aggregated. Expected includes not-recorded attendees. */
+export function summaryFromCounts({
+	expected,
+	present,
+	late,
+	absent,
+	excused,
+}: Pick<AttendanceSummary, "expected" | "present" | "late" | "absent" | "excused">): AttendanceSummary {
+	const attended = present + late;
+	const countable = expected - excused;
+	return {
+		expected,
+		present,
+		late,
+		absent,
+		excused,
+		notRecorded: Math.max(0, expected - attended - absent - excused),
+		rate: countable > 0 ? attended / countable : null,
+		lateRate: attended > 0 ? late / attended : null,
+	};
 }
 
 /** Students needing attention: low attendance or a run of consecutive absences. */
