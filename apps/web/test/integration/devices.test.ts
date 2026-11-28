@@ -115,6 +115,24 @@ describe("revocation and recovery", () => {
 		);
 	});
 
+	it("lets only one of two simultaneous uploads use a recovery code", async () => {
+		const { device: target } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
+		await revokeDevice(a.org.owner, target.id);
+		const { code } = await createRecoveryCode(a.org.owner, target.id);
+		const upload = (studentId: string) =>
+			recoverEvents({
+				deviceId: target.id,
+				recoveryCode: code,
+				events: [deviceEvent(a.session.id, studentId)],
+			});
+		const results = await Promise.allSettled([
+			upload(a.students[0]?.id ?? ""),
+			upload(a.students[1]?.id ?? ""),
+		]);
+		expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+		expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+	});
+
 	it("does not accept a recovery code for a different device", async () => {
 		const first = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		const second = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);

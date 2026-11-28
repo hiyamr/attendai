@@ -58,6 +58,16 @@ describe("idempotent ingest", () => {
 		expect(await recordsFor(2)).toHaveLength(0);
 	});
 
+	it("treats an event repeated within one batch as a retry", async () => {
+		const event = deviceEvent(a.session.id, studentId(8));
+		const altered: DeviceEvent = { ...event, method: "face" };
+		const [first, repeat, conflict] = await ingestEvents(kiosk, [event, event, altered]);
+		expect(first).toMatchObject({ outcome: "applied" });
+		expect(repeat).toEqual(first);
+		expect(conflict).toMatchObject({ outcome: "conflict", reason: "event_id_reused" });
+		expect(await storedEvents(event.eventId)).toHaveLength(1);
+	});
+
 	it("stores one event and one record when the same batch arrives concurrently", async () => {
 		const event = deviceEvent(a.session.id, studentId(3));
 		const results = await Promise.all([
@@ -111,9 +121,12 @@ describe("attendance rules on ingest", () => {
 		const target = studentId(7);
 		await recordConsent(a.org.admin, target, { action: "granted", confirmAdult: true, evidence: "Form 001" });
 		await recordConsent(a.org.admin, target, { action: "withdrawn" });
-		await new Promise((resolve) => setTimeout(resolve, 5));
+		// A minute after withdrawal, well inside the clock tolerance.
+		const afterWithdrawal = new Date(Date.now() + 60_000).toISOString();
 
-		const [face] = await ingestEvents(kiosk, [deviceEvent(a.session.id, target, { method: "face" })]);
+		const [face] = await ingestEvents(kiosk, [
+			deviceEvent(a.session.id, target, { method: "face", capturedAt: afterWithdrawal }),
+		]);
 		expect(face).toMatchObject({ outcome: "rejected", reason: "biometric_consent_withdrawn" });
 		expect(await recordsFor(7)).toHaveLength(0);
 

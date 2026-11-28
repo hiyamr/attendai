@@ -33,7 +33,7 @@ import type {
 } from "@attendai/shared/contracts/device";
 import { ELEVATION_PERMISSION, type ElevationScope, isRole } from "@attendai/shared/permissions";
 import { validateKioskPassphrase } from "@attendai/shared/pin";
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, gte, inArray, isNull, lte, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { ENV } from "@/env.server";
@@ -71,7 +71,7 @@ function signingKey() {
 	return loadSigningKey(ENV.DEVICE_SIGNING_KEY);
 }
 
-export function signingKeys() {
+function signingKeys() {
 	const key = signingKey();
 	return [{ kid: key.kid, publicKey: key.publicKeyRaw }];
 }
@@ -83,15 +83,18 @@ export const pairingCodeSchema = z.object({
 	groupIds: z.array(z.string()).max(200).default([]),
 });
 
+async function assertOwnGroups(organizationId: string, groupIds: string[]) {
+	if (!groupIds.length) return;
+	const rows = await db
+		.select({ id: group.id })
+		.from(group)
+		.where(and(eq(group.organizationId, organizationId), inArray(group.id, groupIds)));
+	if (rows.length !== new Set(groupIds).size) throw badRequest("Some groups could not be found.");
+}
+
 export async function createPairingCode(ctx: MemberContext, input: z.infer<typeof pairingCodeSchema>) {
 	assertCan(ctx, "devices.manage");
-	if (input.groupIds.length) {
-		const rows = await db
-			.select({ id: group.id })
-			.from(group)
-			.where(and(eq(group.organizationId, ctx.organizationId), inArray(group.id, input.groupIds)));
-		if (rows.length !== new Set(input.groupIds).size) throw badRequest("Some groups could not be found.");
-	}
+	await assertOwnGroups(ctx.organizationId, input.groupIds);
 	const code = randomCode(2, 4);
 	const expiresAt = new Date(Date.now() + PAIRING_TTL_MS);
 	await db.transaction(async (tx) => {
@@ -219,7 +222,9 @@ export async function authenticateDevice(request: Request): Promise<Authenticate
 
 // ---------- Roster and grants ----------
 
-async function issueGrant(target: AuthenticatedDevice, hours: number) {
+type Grant = typeof deviceGrant.$inferSelect;
+
+async function issueGrant(target: AuthenticatedDevice, hours: number): Promise<Grant> {
 	const [latest] = await db
 		.select()
 		.from(deviceGrant)
@@ -240,8 +245,7 @@ async function issueGrant(target: AuthenticatedDevice, hours: number) {
 	return created;
 }
 
-async function grantHours(target: AuthenticatedDevice) {
-	const settings = await getSettings(target.organizationId);
+function grantHours(target: AuthenticatedDevice, settings: { offlineGrantHours: number }) {
 	return Math.min(target.offlineGrantHours ?? settings.offlineGrantHours, 14 * 24);
 }
 
@@ -268,19 +272,21 @@ function sessionScope(deviceId: string, groupIds: string[]) {
 export async function buildRoster(
 	target: AuthenticatedDevice,
 	options: { versionOnly: true },
-): Promise<{ jws: null; version: string }>;
+): Promise<{ jws: null; version: string; grant: Grant }>;
 export async function buildRoster(
 	target: AuthenticatedDevice,
 	options?: { versionOnly?: false },
-): Promise<{ jws: string; version: string }>;
+): Promise<{ jws: string; version: string; grant: Grant }>;
 export async function buildRoster(
 	target: AuthenticatedDevice,
 	options: { versionOnly?: boolean } = {},
-): Promise<{ jws: string | null; version: string }> {
+): Promise<{ jws: string | null; version: string; grant: Grant }> {
 	await ensureMaterialised(target.organizationId);
-	const settings = await getSettings(target.organizationId);
-	const grant = await issueGrant(target, await grantHours(target));
-	const groupIds = await deviceGroupIds(target.id, target.organizationId);
+	const [settings, groupIds] = await Promise.all([
+		getSettings(target.organizationId),
+		deviceGroupIds(target.id, target.organizationId),
+	]);
+	const grant = await issueGrant(target, grantHours(target, settings));
 	const now = new Date();
 
 	const sessions = await db
@@ -329,57 +335,66 @@ export async function buildRoster(
 		if (list) list.push(a.studentId);
 		else attendeesBySession.set(a.sessionId, [a.studentId]);
 	}
-	// Students enrolled on this kiosk who are now archived or without consent: it deletes their faces.
-	const removed = await db
-		.select({ id: studentEnrolment.studentId })
-		.from(studentEnrolment)
-		.innerJoin(student, eq(student.id, studentEnrolment.studentId))
-		.where(
-			and(
-				eq(studentEnrolment.deviceId, target.id),
-				isNull(studentEnrolment.removedAt),
-				or(sql`${student.archivedAt} is not null`, eq(student.biometricConsent, false)),
-			),
-		)
-		.orderBy(asc(studentEnrolment.studentId));
-	const students = studentIds.length
-		? await db
-				.select({
-					id: student.id,
-					code: student.code,
-					givenName: student.givenName,
-					familyName: student.familyName,
-					biometricConsent: student.biometricConsent,
-					consentCoversSharing: student.consentCoversSharing,
-					consentUpdatedAt: student.consentUpdatedAt,
-					verifier: studentPin.offlineVerifier,
-					pinVersion: studentPin.version,
-				})
-				.from(student)
-				.leftJoin(studentPin, eq(studentPin.studentId, student.id))
-				.where(and(eq(student.organizationId, target.organizationId), inArray(student.id, studentIds)))
-				.orderBy(asc(student.id))
-		: [];
-
 	await ensureStaffIds(target.organizationId);
-	const staffRows = await db
-		.select({
-			memberId: member.id,
-			name: user.name,
-			role: member.role,
-			pinVerifier: memberKioskPin.offlineVerifier,
-			staffCode: memberStaffId.staffId,
-		})
-		.from(member)
-		.innerJoin(user, eq(user.id, member.userId))
-		.leftJoin(memberKioskPin, eq(memberKioskPin.memberId, member.id))
-		.leftJoin(memberStaffId, eq(memberStaffId.memberId, member.id))
-		.where(eq(member.organizationId, target.organizationId))
-		.orderBy(asc(member.id));
-	const tutorGroups = await db
-		.select({ memberId: groupTutor.memberId, groupId: groupTutor.groupId })
-		.from(groupTutor)
-		.where(eq(groupTutor.organizationId, target.organizationId));
+	const [removed, students, staffRows, tutorGroups, revoked, [org]] = await Promise.all([
+		// Students enrolled on this kiosk who are now archived or without consent: it deletes their faces.
+		db
+			.select({ id: studentEnrolment.studentId })
+			.from(studentEnrolment)
+			.innerJoin(student, eq(student.id, studentEnrolment.studentId))
+			.where(
+				and(
+					eq(studentEnrolment.deviceId, target.id),
+					isNull(studentEnrolment.removedAt),
+					or(sql`${student.archivedAt} is not null`, eq(student.biometricConsent, false)),
+				),
+			)
+			.orderBy(asc(studentEnrolment.studentId)),
+		studentIds.length
+			? db
+					.select({
+						id: student.id,
+						code: student.code,
+						givenName: student.givenName,
+						familyName: student.familyName,
+						biometricConsent: student.biometricConsent,
+						consentCoversSharing: student.consentCoversSharing,
+						consentUpdatedAt: student.consentUpdatedAt,
+						verifier: studentPin.offlineVerifier,
+						pinVersion: studentPin.version,
+					})
+					.from(student)
+					.leftJoin(studentPin, eq(studentPin.studentId, student.id))
+					.where(and(eq(student.organizationId, target.organizationId), inArray(student.id, studentIds)))
+					.orderBy(asc(student.id))
+			: [],
+		db
+			.select({
+				memberId: member.id,
+				name: user.name,
+				role: member.role,
+				pinVerifier: memberKioskPin.offlineVerifier,
+				staffCode: memberStaffId.staffId,
+			})
+			.from(member)
+			.innerJoin(user, eq(user.id, member.userId))
+			.leftJoin(memberKioskPin, eq(memberKioskPin.memberId, member.id))
+			.leftJoin(memberStaffId, eq(memberStaffId.memberId, member.id))
+			.where(eq(member.organizationId, target.organizationId))
+			.orderBy(asc(member.id)),
+		db
+			.select({ memberId: groupTutor.memberId, groupId: groupTutor.groupId })
+			.from(groupTutor)
+			.where(eq(groupTutor.organizationId, target.organizationId)),
+		db
+			.select({ id: deviceGrant.id })
+			.from(deviceGrant)
+			.where(and(eq(deviceGrant.deviceId, target.id), sql`${deviceGrant.revokedAt} is not null`)),
+		db
+			.select({ name: organization.name })
+			.from(organization)
+			.where(eq(organization.id, target.organizationId)),
+	]);
 	const staff = staffRows
 		.filter((s) => isRole(s.role))
 		.filter(
@@ -394,15 +409,6 @@ export async function buildRoster(
 			pinVerifier: s.pinVerifier ?? null,
 			staffCode: s.staffCode ?? null,
 		}));
-
-	const revoked = await db
-		.select({ id: deviceGrant.id })
-		.from(deviceGrant)
-		.where(and(eq(deviceGrant.deviceId, target.id), sql`${deviceGrant.revokedAt} is not null`));
-	const [org] = await db
-		.select({ name: organization.name })
-		.from(organization)
-		.where(eq(organization.id, target.organizationId));
 
 	const content = {
 		deviceId: target.id,
@@ -458,7 +464,7 @@ export async function buildRoster(
 			},
 		}),
 	);
-	if (options.versionOnly) return { jws: null, version };
+	if (options.versionOnly) return { jws: null, version, grant };
 	const payload: RosterPayload = {
 		typ: "attendai.roster",
 		...content,
@@ -468,7 +474,7 @@ export async function buildRoster(
 		grant: { id: grant.id, issuedAt: grant.issuedAt.toISOString(), expiresAt: grant.expiresAt.toISOString() },
 	};
 	await db.update(device).set({ lastSyncAt: now, lastSeenAt: now }).where(eq(device.id, target.id));
-	return { jws: signJws(signingKey(), "attendai.roster+jws", payload), version };
+	return { jws: signJws(signingKey(), "attendai.roster+jws", payload), version, grant };
 }
 
 // ---------- Events ----------
@@ -488,18 +494,46 @@ function eventHash(event: DeviceEvent): string {
 	);
 }
 
-async function sessionAllowedForDevice(target: AuthenticatedDevice, sessionId: string, groupIds: string[]) {
-	const [row] = await db
-		.select({ id: classSession.id })
-		.from(classSession)
-		.where(
-			and(
-				eq(classSession.organizationId, target.organizationId),
-				eq(classSession.id, sessionId),
-				sessionScope(target.id, groupIds),
+function eventValues(event: DeviceEvent, organizationId: string, deviceId: string) {
+	const capturedAt = new Date(event.capturedAt);
+	return {
+		eventId: event.eventId,
+		organizationId,
+		deviceId,
+		sessionId: event.sessionId,
+		studentId: event.studentId,
+		method: event.method,
+		capturedAt,
+		clockOffsetMs: event.clockOffsetMs,
+		correctedAt: new Date(capturedAt.getTime() + event.clockOffsetMs),
+		payloadHash: eventHash(event),
+		grantId: event.grantId,
+		actorMemberId: event.actorMemberId,
+	};
+}
+
+/** The ids, among those given, of this organisation's sessions (optionally in a scope) and students. */
+async function knownIds(organizationId: string, events: DeviceEvent[], sessionWhere?: SQL) {
+	const sessionIds = [...new Set(events.map((e) => e.sessionId))];
+	const studentIds = [...new Set(events.map((e) => e.studentId))];
+	if (!events.length) return { sessions: new Set<string>(), students: new Set<string>() };
+	const [sessions, students] = await Promise.all([
+		db
+			.select({ id: classSession.id })
+			.from(classSession)
+			.where(
+				and(
+					eq(classSession.organizationId, organizationId),
+					inArray(classSession.id, sessionIds),
+					sessionWhere,
+				),
 			),
-		);
-	return Boolean(row);
+		db
+			.select({ id: student.id })
+			.from(student)
+			.where(and(eq(student.organizationId, organizationId), inArray(student.id, studentIds))),
+	]);
+	return { sessions: new Set(sessions.map((r) => r.id)), students: new Set(students.map((r) => r.id)) };
 }
 
 export async function ingestEvents(
@@ -509,19 +543,29 @@ export async function ingestEvents(
 	const groupIds = await deviceGroupIds(target.id, target.organizationId);
 	const results: EventResult[] = [];
 	let needsReview = 0;
+	const eventIds = [...new Set(events.map((e) => e.eventId))];
+	const [stored, known] = await Promise.all([
+		eventIds.length
+			? db
+					.select({
+						eventId: attendanceEvent.eventId,
+						organizationId: attendanceEvent.organizationId,
+						payloadHash: attendanceEvent.payloadHash,
+						outcome: attendanceEvent.outcome,
+						status: attendanceEvent.status,
+						reason: attendanceEvent.reason,
+					})
+					.from(attendanceEvent)
+					.where(inArray(attendanceEvent.eventId, eventIds))
+			: [],
+		knownIds(target.organizationId, events, sessionScope(target.id, groupIds)),
+	]);
+	// Updated as the batch is processed, so a repeated event id within one batch behaves as a later retry.
+	const seen = new Map(stored.map((row) => [row.eventId, row]));
 
 	for (const event of events) {
 		const payloadHash = eventHash(event);
-		const [existing] = await db
-			.select({
-				organizationId: attendanceEvent.organizationId,
-				payloadHash: attendanceEvent.payloadHash,
-				outcome: attendanceEvent.outcome,
-				status: attendanceEvent.status,
-				reason: attendanceEvent.reason,
-			})
-			.from(attendanceEvent)
-			.where(eq(attendanceEvent.eventId, event.eventId));
+		const existing = seen.get(event.eventId);
 		if (existing) {
 			if (existing.organizationId === target.organizationId && existing.payloadHash === payloadHash) {
 				results.push({
@@ -548,7 +592,7 @@ export async function ingestEvents(
 			continue;
 		}
 
-		if (!(await sessionAllowedForDevice(target, event.sessionId, groupIds))) {
+		if (!known.sessions.has(event.sessionId)) {
 			results.push({
 				eventId: event.eventId,
 				outcome: "rejected",
@@ -557,36 +601,17 @@ export async function ingestEvents(
 			});
 			continue;
 		}
-		const [studentRow] = await db
-			.select({ id: student.id })
-			.from(student)
-			.where(and(eq(student.organizationId, target.organizationId), eq(student.id, event.studentId)));
-		if (!studentRow) {
+		if (!known.students.has(event.studentId)) {
 			results.push({ eventId: event.eventId, outcome: "rejected", status: null, reason: "unknown_student" });
 			continue;
 		}
 
 		const receivedAt = new Date();
-		const capturedAt = new Date(event.capturedAt);
+		const values = eventValues(event, target.organizationId, target.id);
 		const result = await db.transaction(async (tx) => {
 			const inserted = await tx
 				.insert(attendanceEvent)
-				.values({
-					eventId: event.eventId,
-					organizationId: target.organizationId,
-					deviceId: target.id,
-					sessionId: event.sessionId,
-					studentId: event.studentId,
-					method: event.method,
-					capturedAt,
-					clockOffsetMs: event.clockOffsetMs,
-					correctedAt: new Date(capturedAt.getTime() + event.clockOffsetMs),
-					receivedAt,
-					payloadHash,
-					grantId: event.grantId,
-					actorMemberId: event.actorMemberId,
-					outcome: "rejected",
-				})
+				.values({ ...values, receivedAt, outcome: "rejected" })
 				.onConflictDoNothing({ target: attendanceEvent.eventId })
 				.returning({ id: attendanceEvent.id });
 			if (!inserted[0]) return null;
@@ -595,7 +620,7 @@ export async function ingestEvents(
 				sessionId: event.sessionId,
 				studentId: event.studentId,
 				method: event.method,
-				capturedAt,
+				capturedAt: values.capturedAt,
 				clockOffsetMs: event.clockOffsetMs,
 				receivedAt,
 				deviceId: target.id,
@@ -610,7 +635,7 @@ export async function ingestEvents(
 		});
 
 		if (!result) {
-			const [stored] = await db
+			const [row] = await db
 				.select({
 					outcome: attendanceEvent.outcome,
 					status: attendanceEvent.status,
@@ -620,12 +645,13 @@ export async function ingestEvents(
 				.where(eq(attendanceEvent.eventId, event.eventId));
 			results.push({
 				eventId: event.eventId,
-				outcome: stored?.outcome ?? "conflict",
-				status: stored?.status ?? null,
-				reason: stored?.reason ?? "concurrent_duplicate",
+				outcome: row?.outcome ?? "conflict",
+				status: row?.status ?? null,
+				reason: row?.reason ?? "concurrent_duplicate",
 			});
 			continue;
 		}
+		seen.set(event.eventId, { ...result, organizationId: target.organizationId, payloadHash });
 		if (result.outcome === "pending_review") needsReview += 1;
 		results.push(result);
 	}
@@ -664,28 +690,45 @@ export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
 		})
 		.where(eq(device.id, target.id));
 
+	const localId = sql<string>`${auditLog.metadata}->>'localId'`;
+	const entryStudent = (entry: (typeof input.audit)[number]) =>
+		typeof entry.detail.studentId === "string" ? entry.detail.studentId : null;
+	const studentIds = [...new Set(input.audit.map(entryStudent).filter((id) => id !== null))];
+	const [seenRows, ownedRows] = input.audit.length
+		? await Promise.all([
+				db
+					.select({ localId })
+					.from(auditLog)
+					.where(
+						and(
+							eq(auditLog.organizationId, target.organizationId),
+							eq(auditLog.actorId, target.id),
+							inArray(
+								localId,
+								input.audit.map((entry) => entry.id),
+							),
+						),
+					),
+				studentIds.length
+					? db
+							.select({ id: student.id })
+							.from(student)
+							.where(and(eq(student.organizationId, target.organizationId), inArray(student.id, studentIds)))
+					: [],
+			])
+		: [[], []];
+	const seen = new Set(seenRows.map((row) => row.localId));
+	const owned = new Set(ownedRows.map((row) => row.id));
+
 	for (const entry of input.audit) {
-		const [seen] = await db
-			.select({ id: auditLog.id })
-			.from(auditLog)
-			.where(
-				and(
-					eq(auditLog.organizationId, target.organizationId),
-					eq(auditLog.actorId, target.id),
-					sql`${auditLog.metadata}->>'localId' = ${entry.id}`,
-				),
-			);
-		if (seen) continue;
-		const studentId = typeof entry.detail.studentId === "string" ? entry.detail.studentId : null;
+		if (seen.has(entry.id)) continue;
+		seen.add(entry.id);
+		const studentId = entryStudent(entry);
 		// Kiosks report these as template_enrolled and template_deleted.
 		const enrolled = entry.action === "enrolment.created" || entry.action === "template_enrolled";
 		const removed = entry.action === "enrolment.deleted" || entry.action === "template_deleted";
 		if (studentId && (enrolled || removed)) {
-			const [owned] = await db
-				.select({ id: student.id })
-				.from(student)
-				.where(and(eq(student.organizationId, target.organizationId), eq(student.id, studentId)));
-			if (owned) {
+			if (owned.has(studentId)) {
 				if (enrolled) {
 					await db
 						.insert(studentEnrolment)
@@ -725,7 +768,8 @@ export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
 		});
 	}
 
-	const grant = await issueGrant(target, await grantHours(target));
+	const current = await recordSharingKey(target, input.sharingPublicKey);
+	const { version, grant } = await buildRoster(current, { versionOnly: true });
 	const grantPayload: GrantPayload = {
 		typ: "attendai.grant",
 		deviceId: target.id,
@@ -733,12 +777,9 @@ export async function heartbeat(target: AuthenticatedDevice, input: Heartbeat) {
 		issuedAt: grant.issuedAt.toISOString(),
 		expiresAt: grant.expiresAt.toISOString(),
 	};
-	await recordSharingKey(target, input.sharingPublicKey);
-	const [current] = await db.select().from(device).where(eq(device.id, target.id));
-	const roster = await buildRoster(current ?? target, { versionOnly: true });
 	return {
 		serverTime: now.toISOString(),
-		rosterVersion: roster.version,
+		rosterVersion: version,
 		grant: signJws(signingKey(), "attendai.grant+jws", grantPayload),
 	};
 }
@@ -809,13 +850,7 @@ export async function updateDevice(
 	const target = await ownedDevice(ctx, deviceId);
 	if (target.status === "revoked") throw conflict("Revoked devices cannot be changed.");
 	const groupIds = input.groupIds ? [...new Set(input.groupIds)] : undefined;
-	if (groupIds?.length) {
-		const owned = await db
-			.select({ id: group.id })
-			.from(group)
-			.where(and(eq(group.organizationId, ctx.organizationId), inArray(group.id, groupIds)));
-		if (owned.length !== groupIds.length) throw badRequest("Some groups could not be found.");
-	}
+	if (groupIds) await assertOwnGroups(ctx.organizationId, groupIds);
 	await db.transaction(async (tx) => {
 		if (input.name !== undefined || input.offlineGrantHours !== undefined) {
 			await tx
@@ -905,64 +940,51 @@ export async function recoverEvents(input: {
 	events: DeviceEvent[];
 }) {
 	const codeHash = sha256(normaliseCode(input.recoveryCode));
-	const [code] = await db
-		.select()
-		.from(deviceRecoveryCode)
-		.where(
-			and(
-				eq(deviceRecoveryCode.codeHash, codeHash),
-				eq(deviceRecoveryCode.deviceId, input.deviceId),
-				isNull(deviceRecoveryCode.usedAt),
-				gt(deviceRecoveryCode.expiresAt, new Date()),
-			),
-		);
-	if (!code) throw new AppError("invalid_code", "That recovery code is not valid or has expired.");
-	const [target] = await db
-		.select()
-		.from(device)
-		.where(and(eq(device.id, input.deviceId), eq(device.organizationId, code.organizationId)));
-	if (!target) throw new AppError("invalid_code", "That recovery code is not valid or has expired.");
+	const invalid = () => new AppError("invalid_code", "That recovery code is not valid or has expired.");
+	const { code, target, accepted } = await db.transaction(async (tx) => {
+		// Claiming the code in the same statement that checks it means two uploads can't both use it.
+		const [code] = await tx
+			.update(deviceRecoveryCode)
+			.set({ usedAt: new Date() })
+			.where(
+				and(
+					eq(deviceRecoveryCode.codeHash, codeHash),
+					eq(deviceRecoveryCode.deviceId, input.deviceId),
+					isNull(deviceRecoveryCode.usedAt),
+					gt(deviceRecoveryCode.expiresAt, new Date()),
+				),
+			)
+			.returning();
+		if (!code) throw invalid();
+		const [target] = await tx
+			.select()
+			.from(device)
+			.where(and(eq(device.id, input.deviceId), eq(device.organizationId, code.organizationId)));
+		if (!target) throw invalid();
 
-	let accepted = 0;
-	for (const event of input.events) {
-		const [sessionRow] = await db
-			.select({ id: classSession.id })
-			.from(classSession)
-			.where(and(eq(classSession.organizationId, code.organizationId), eq(classSession.id, event.sessionId)));
-		const [studentRow] = await db
-			.select({ id: student.id })
-			.from(student)
-			.where(and(eq(student.organizationId, code.organizationId), eq(student.id, event.studentId)));
-		if (!sessionRow || !studentRow) continue;
-		const capturedAt = new Date(event.capturedAt);
-		const inserted = await db
-			.insert(attendanceEvent)
-			.values({
-				eventId: event.eventId,
-				organizationId: code.organizationId,
-				deviceId: target.id,
-				sessionId: event.sessionId,
-				studentId: event.studentId,
-				method: event.method,
-				capturedAt,
-				clockOffsetMs: event.clockOffsetMs,
-				correctedAt: new Date(capturedAt.getTime() + event.clockOffsetMs),
-				payloadHash: eventHash(event),
-				grantId: event.grantId,
-				actorMemberId: event.actorMemberId,
-				outcome: "pending_review",
+		const known = await knownIds(code.organizationId, input.events);
+		const values = input.events
+			.filter((e) => known.sessions.has(e.sessionId) && known.students.has(e.studentId))
+			.map((e) => ({
+				...eventValues(e, code.organizationId, target.id),
+				outcome: "pending_review" as const,
 				reason: "recovered_after_revocation",
 				recovered: true,
-			})
-			.onConflictDoNothing({ target: attendanceEvent.eventId })
-			.returning({ id: attendanceEvent.id });
-		if (inserted.length) accepted += 1;
-	}
-	await db
-		.update(deviceRecoveryCode)
-		.set({ usedAt: new Date(), uploadedCount: accepted })
-		.where(eq(deviceRecoveryCode.id, code.id));
-	await db.update(device).set({ quarantinedCount: 0 }).where(eq(device.id, target.id));
+			}));
+		const inserted = values.length
+			? await tx
+					.insert(attendanceEvent)
+					.values(values)
+					.onConflictDoNothing({ target: attendanceEvent.eventId })
+					.returning({ id: attendanceEvent.id })
+			: [];
+		await tx
+			.update(deviceRecoveryCode)
+			.set({ uploadedCount: inserted.length })
+			.where(eq(deviceRecoveryCode.id, code.id));
+		await tx.update(device).set({ quarantinedCount: 0 }).where(eq(device.id, target.id));
+		return { code, target, accepted: inserted.length };
+	});
 	await auditDevice(db, code.organizationId, target, {
 		action: "device.quarantine_recovered",
 		entityType: "device",
@@ -1060,10 +1082,6 @@ export async function getKioskAccess(
 		staffIdFor(ctx.organizationId, ctx.memberId),
 	]);
 	return { hasPassphrase: Boolean(row), staffCode };
-}
-
-export async function hasKioskPassphrase(memberId: string) {
-	return Boolean(await kioskAccess(memberId));
 }
 
 /** The theme as kiosks receive it. The icon stays on the server: kiosks don't need it. */

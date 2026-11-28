@@ -46,8 +46,12 @@ function approved(target: Pick<AuthenticatedDevice, "sharingApprovedAt" | "shari
 }
 
 /** Called on each heartbeat. A new key pair means the old sealed keys are useless and approval starts over. */
-export async function recordSharingKey(target: AuthenticatedDevice, publicKey: string | null) {
-	if (!publicKey || publicKey === target.sharingPublicKey) return;
+/** Stores a new kiosk sharing key and returns the device as it now is. */
+export async function recordSharingKey(
+	target: AuthenticatedDevice,
+	publicKey: string | null,
+): Promise<AuthenticatedDevice> {
+	if (!publicKey || publicKey === target.sharingPublicKey) return target;
 	const replaced = Boolean(target.sharingPublicKey);
 	await db.transaction(async (tx) => {
 		await tx
@@ -64,6 +68,7 @@ export async function recordSharingKey(target: AuthenticatedDevice, publicKey: s
 			});
 		}
 	});
+	return { ...target, sharingPublicKey: publicKey, sharingApprovedAt: null, sharingApprovedBy: null };
 }
 
 async function approvedDevices(organizationId: string) {
@@ -83,6 +88,15 @@ async function approvedDevices(organizationId: string) {
 const DISABLED: RosterFaceSharing = { enabled: false, recipients: [], templates: [], wrapRequests: [] };
 
 /** The roster's sharing block: templates for this kiosk's students, sealed to this kiosk. */
+/** Joins a face template to the key wrap a given kiosk holds for its current version. */
+function heldBy(deviceId: string) {
+	return and(
+		eq(faceKeyWrap.studentId, faceTemplateBlob.studentId),
+		eq(faceKeyWrap.deviceId, deviceId),
+		eq(faceKeyWrap.blobVersion, faceTemplateBlob.version),
+	);
+}
+
 export async function rosterFaceSharing(
 	target: AuthenticatedDevice,
 	settings: OrganisationSettings,
@@ -107,14 +121,7 @@ export async function rosterFaceSharing(
 					sealed: faceKeyWrap.sealed,
 				})
 				.from(faceTemplateBlob)
-				.innerJoin(
-					faceKeyWrap,
-					and(
-						eq(faceKeyWrap.studentId, faceTemplateBlob.studentId),
-						eq(faceKeyWrap.deviceId, target.id),
-						eq(faceKeyWrap.blobVersion, faceTemplateBlob.version),
-					),
-				)
+				.innerJoin(faceKeyWrap, heldBy(target.id))
 				.innerJoin(student, eq(student.id, faceTemplateBlob.studentId))
 				.where(
 					and(
@@ -132,14 +139,7 @@ export async function rosterFaceSharing(
 	const held = await db
 		.select({ studentId: faceTemplateBlob.studentId, version: faceTemplateBlob.version })
 		.from(faceTemplateBlob)
-		.innerJoin(
-			faceKeyWrap,
-			and(
-				eq(faceKeyWrap.studentId, faceTemplateBlob.studentId),
-				eq(faceKeyWrap.deviceId, target.id),
-				eq(faceKeyWrap.blobVersion, faceTemplateBlob.version),
-			),
-		)
+		.innerJoin(faceKeyWrap, heldBy(target.id))
 		.where(
 			and(
 				eq(faceTemplateBlob.organizationId, target.organizationId),
@@ -260,14 +260,7 @@ export async function uploadFaceWraps(target: AuthenticatedDevice, input: z.infe
 	const held = await db
 		.select({ studentId: faceTemplateBlob.studentId, version: faceTemplateBlob.version })
 		.from(faceTemplateBlob)
-		.innerJoin(
-			faceKeyWrap,
-			and(
-				eq(faceKeyWrap.studentId, faceTemplateBlob.studentId),
-				eq(faceKeyWrap.deviceId, target.id),
-				eq(faceKeyWrap.blobVersion, faceTemplateBlob.version),
-			),
-		)
+		.innerJoin(faceKeyWrap, heldBy(target.id))
 		.where(
 			and(
 				eq(faceTemplateBlob.organizationId, target.organizationId),
