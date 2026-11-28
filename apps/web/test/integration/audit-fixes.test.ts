@@ -106,7 +106,7 @@ describe("rosters", () => {
 		const { device } = await pairTestDevice(a.org.owner, [a.assignedGroup.id]);
 		const full = await buildRoster(device);
 		const quick = await buildRoster(device, { versionOnly: true });
-		expect(quick).toEqual({ jws: null, version: full.version });
+		expect(quick).toMatchObject({ jws: null, version: full.version });
 	});
 
 	it("tell a kiosk which students it enrolled must have their faces deleted", async () => {

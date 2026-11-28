@@ -5,6 +5,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 
 import { ENV } from "@/env.server";
+import { escapeHtml } from "@/server/email";
 import { db, sendEmail } from "@/services";
 
 import { audit } from "../audit";
@@ -21,7 +22,7 @@ import { getSettings } from "./organisation";
  * QR code or emailed); the student reads the notice and agrees on their own device. The same link
  * lets them withdraw later. Each record keeps the version of the notice they saw.
  */
-export const CONSENT_LINK_DAYS = 14;
+const CONSENT_LINK_DAYS = 14;
 
 export async function createConsentLink(
 	ctx: MemberContext,
@@ -234,8 +235,4 @@ function brandedEmail(theme: Theme, orgName: string, body: string): string {
 	const band = theme.sidebar ?? theme.primary ?? "#1f6f5c";
 	const text = readableOn(band);
 	return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto"><div style="background:${band};color:${text};padding:16px 20px;font-weight:bold;font-size:18px">${escapeHtml(orgName)}</div><div style="padding:16px 20px;color:#16201c;line-height:1.5">${body}</div><div style="padding:0 20px 16px;color:#5b6660;font-size:12px">Sent by ${escapeHtml(orgName)} using AttendAI.</div></div>`;
-}
-
-function escapeHtml(value: string) {
-	return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }

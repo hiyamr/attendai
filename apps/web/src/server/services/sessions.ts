@@ -248,7 +248,7 @@ export async function ensureMaterialised(organizationId: string) {
  * Completes sessions whose attendance window has closed after they were started (manually or by a check-in).
  * Unrecorded expected attendees become absent. Sessions never started stay "scheduled" and are not counted.
  */
-export async function finaliseDueSessions(organizationId: string) {
+async function finaliseDueSessions(organizationId: string) {
 	const due = await db
 		.select({ id: classSession.id })
 		.from(classSession)
@@ -375,18 +375,17 @@ export async function getSessionDetail(ctx: MemberContext, sessionId: string) {
 	assertCan(ctx, "sessions.read");
 	await finaliseDueSessions(ctx.organizationId);
 	const session = await assertSessionAccess(ctx, sessionId);
-	const [groupRow] = session.groupId
-		? await db
-				.select({ id: group.id, name: group.name, colour: group.colour })
-				.from(group)
-				.where(eq(group.id, session.groupId))
-		: [];
-	const [deviceRow] = session.deviceId
-		? await db
-				.select({ id: device.id, name: device.name })
-				.from(device)
-				.where(eq(device.id, session.deviceId))
-		: [];
+	const [[groupRow], [deviceRow]] = await Promise.all([
+		session.groupId
+			? db
+					.select({ id: group.id, name: group.name, colour: group.colour })
+					.from(group)
+					.where(eq(group.id, session.groupId))
+			: [],
+		session.deviceId
+			? db.select({ id: device.id, name: device.name }).from(device).where(eq(device.id, session.deviceId))
+			: [],
+	]);
 	const attendees = await db
 		.select({
 			studentId: student.id,
@@ -787,8 +786,6 @@ export async function removeAttendee(ctx: MemberContext, sessionId: string, stud
 }
 
 export async function upcomingAndActive(ctx: MemberContext, limit = 6) {
-	await ensureMaterialised(ctx.organizationId);
-	await finaliseDueSessions(ctx.organizationId);
 	const now = new Date();
 	const rows = await listSessions(ctx, {
 		from: new Date(now.getTime() - 12 * 3600_000).toISOString(),

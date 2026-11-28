@@ -2,6 +2,7 @@ import { member, notification, user, userPreference } from "@attendai/db/schema"
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import { ENV } from "@/env.server";
+import { escapeHtml } from "@/server/email";
 import { db, sendEmail } from "@/services";
 
 import type { MemberContext } from "../context";
@@ -54,10 +55,6 @@ export async function notifyAdmins(
 			}).catch(() => undefined);
 		}
 	}
-}
-
-function escapeHtml(value: string) {
-	return value.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
 export async function listNotifications(ctx: MemberContext) {

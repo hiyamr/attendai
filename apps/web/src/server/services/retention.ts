@@ -18,7 +18,7 @@ import { assertCan, type MemberContext } from "../context";
  * Applies each organisation's retention periods. Attendance records are kept;
  * raw device events, audit entries and expired one-time codes are removed once past their period.
  */
-export async function applyRetention(organizationId?: string) {
+async function applyRetention(organizationId?: string) {
 	const organisations = await db
 		.select({
 			id: organizationSettings.organizationId,

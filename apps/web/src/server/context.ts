@@ -64,10 +64,12 @@ export async function requireUser() {
 
 /** For Route Handlers: throws typed API errors. */
 export async function requireMember(permission?: Permission): Promise<MemberContext> {
-	const session = await getSession();
-	if (!session) throw new AppError("unauthorized", "Sign in to continue.");
+	// React's cache() does not memoise in Route Handlers, so only look the session up again on failure.
 	const context = await getMemberContext();
-	if (!context) throw new AppError("no_active_organisation", "Choose or create an organisation first.");
+	if (!context) {
+		if (!(await getSession())) throw new AppError("unauthorized", "Sign in to continue.");
+		throw new AppError("no_active_organisation", "Choose or create an organisation first.");
+	}
 	if (context.suspended) {
 		throw new AppError("organisation_suspended", "This organisation is suspended. Contact AttendAI support.");
 	}

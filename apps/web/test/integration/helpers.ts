@@ -65,7 +65,7 @@ export async function createStudents(ctx: MemberContext, groupId: string, count:
 }
 
 /** A session that started ten minutes ago and is in progress. */
-export async function createActiveSession(ctx: MemberContext, groupId: string, title = "Test session") {
+async function createActiveSession(ctx: MemberContext, groupId: string, title = "Test session") {
 	const start = new Date(Math.floor((Date.now() - 10 * 60_000) / 60_000) * 60_000);
 	const session = await createOneTimeSession(ctx, {
 		title,

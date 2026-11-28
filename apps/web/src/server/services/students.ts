@@ -13,6 +13,7 @@ import {
 } from "@attendai/db/schema";
 import { displayName } from "@attendai/shared/attendance";
 import { csvRecords, toCsv } from "@attendai/shared/csv";
+import { studentFields } from "@attendai/shared/inputs";
 import { validatePin } from "@attendai/shared/pin";
 import {
 	and,
@@ -36,7 +37,7 @@ import { db } from "@/services";
 import { audit } from "../audit";
 import { assertCan, type MemberContext } from "../context";
 import { hashSecret } from "../crypto";
-import { badRequest, conflict, notFound } from "../http";
+import { badRequest, conflict, forbidden, notFound } from "../http";
 import { accessibleGroupIds, assertGroupAccess, assertStudentAccess } from "../scope";
 import { deleteSharedTemplates, sharingActive } from "./face-sharing";
 import { getSettings } from "./organisation";
@@ -44,23 +45,18 @@ import { refreshUpcomingAttendees } from "./sessions";
 import { summaryByStudent } from "./stats";
 
 export const studentInputSchema = z.object({
-	givenName: z.string().trim().min(1, "Enter a given name.").max(80),
-	familyName: z.string().trim().max(80).default(""),
-	code: z
-		.string()
-		.trim()
-		.max(24)
-		.regex(/^[A-Za-z0-9-]*$/, "Use letters, numbers and hyphens only.")
-		.optional(),
-	email: z.email("Enter a valid email address.").max(160).optional().or(z.literal("")),
-	notes: z.string().trim().max(2000).optional(),
-	groupIds: z.array(z.string()).max(50).optional(),
+	givenName: studentFields.givenName,
+	familyName: studentFields.familyName.default(""),
+	code: studentFields.code.optional(),
+	email: studentFields.email.optional(),
+	notes: studentFields.notes.optional(),
+	groupIds: studentFields.groupIds.optional(),
 });
 export type StudentInput = z.infer<typeof studentInputSchema>;
 
 /** Partial updates must not fall back to creation defaults, or omitted fields would be reset. */
 export const studentUpdateSchema = studentInputSchema
-	.extend({ familyName: z.string().trim().max(80) })
+	.extend({ familyName: studentFields.familyName })
 	.partial();
 
 export const studentListSchema = z.object({
@@ -130,11 +126,6 @@ export async function listStudents(ctx: MemberContext, query: z.infer<typeof stu
 		);
 	}
 
-	const [{ total } = { total: 0 }] = await db
-		.select({ total: count() })
-		.from(student)
-		.where(and(...where));
-
 	const direction = query.dir === "asc" ? asc : desc;
 	const order =
 		query.sort === "code"
@@ -143,23 +134,30 @@ export async function listStudents(ctx: MemberContext, query: z.infer<typeof stu
 				? [direction(student.createdAt)]
 				: [direction(student.familyName), direction(student.givenName)];
 
-	let rows = await db
-		.select({
-			id: student.id,
-			code: student.code,
-			givenName: student.givenName,
-			familyName: student.familyName,
-			email: student.email,
-			biometricConsent: student.biometricConsent,
-			archivedAt: student.archivedAt,
-			createdAt: student.createdAt,
-		})
-		.from(student)
-		.where(and(...where))
-		// The id makes the order total, so two students with the same name aren't repeated or skipped across pages.
-		.orderBy(...order, student.id)
-		.limit(query.sort === "attendance" ? 2000 : query.pageSize)
-		.offset(query.sort === "attendance" ? 0 : (query.page - 1) * query.pageSize);
+	const [[{ total } = { total: 0 }], firstRows] = await Promise.all([
+		db
+			.select({ total: count() })
+			.from(student)
+			.where(and(...where)),
+		db
+			.select({
+				id: student.id,
+				code: student.code,
+				givenName: student.givenName,
+				familyName: student.familyName,
+				email: student.email,
+				biometricConsent: student.biometricConsent,
+				archivedAt: student.archivedAt,
+				createdAt: student.createdAt,
+			})
+			.from(student)
+			.where(and(...where))
+			// The id makes the order total, so two students with the same name aren't repeated or skipped across pages.
+			.orderBy(...order, student.id)
+			.limit(query.sort === "attendance" ? 2000 : query.pageSize)
+			.offset(query.sort === "attendance" ? 0 : (query.page - 1) * query.pageSize),
+	]);
+	let rows = firstRows;
 
 	const stats = await summaryByStudent(db, {
 		organizationId: ctx.organizationId,
@@ -216,11 +214,7 @@ export async function listStudents(ctx: MemberContext, query: z.infer<typeof stu
 
 export async function getStudent(ctx: MemberContext, studentId: string) {
 	assertCan(ctx, "students.read");
-	const [row] = await db
-		.select()
-		.from(student)
-		.where(and(eq(student.organizationId, ctx.organizationId), eq(student.id, studentId)));
-	if (!row) throw notFound("Student");
+	const row = await getStudentRow(ctx, studentId);
 	await assertStudentAccess(ctx, studentId);
 
 	const [memberships, consents, enrolments, pin, history, stats] = await Promise.all([
@@ -323,18 +317,30 @@ export async function getStudent(ctx: MemberContext, studentId: string) {
 }
 
 async function syncGroups(ctx: MemberContext, studentId: string, groupIds: string[], refresh = true) {
-	for (const groupId of groupIds) await assertGroupAccess(ctx, groupId);
-	const current = await db
-		.select({ id: groupMember.id, groupId: groupMember.groupId })
-		.from(groupMember)
-		.where(
-			and(
-				eq(groupMember.organizationId, ctx.organizationId),
-				eq(groupMember.studentId, studentId),
-				isNull(groupMember.leftAt),
+	const [found, scoped, current] = await Promise.all([
+		groupIds.length
+			? db
+					.select({ id: group.id })
+					.from(group)
+					.where(and(eq(group.organizationId, ctx.organizationId), inArray(group.id, groupIds)))
+			: [],
+		accessibleGroupIds(ctx),
+		db
+			.select({ id: groupMember.id, groupId: groupMember.groupId })
+			.from(groupMember)
+			.where(
+				and(
+					eq(groupMember.organizationId, ctx.organizationId),
+					eq(groupMember.studentId, studentId),
+					isNull(groupMember.leftAt),
+				),
 			),
-		);
-	const scoped = await accessibleGroupIds(ctx);
+	]);
+	// The same checks as assertGroupAccess, for every group at once.
+	if (found.length !== new Set(groupIds).size) throw notFound("Group");
+	if (scoped && groupIds.some((id) => !scoped.includes(id))) {
+		throw forbidden("You are not assigned to this group.");
+	}
 	const toAdd = groupIds.filter((id) => !current.some((m) => m.groupId === id));
 	const toRemove = current.filter(
 		(m) => !groupIds.includes(m.groupId) && (!scoped || scoped.includes(m.groupId)),

@@ -19,7 +19,7 @@ import { assertCan, type MemberContext } from "../context";
 import { badRequest } from "../http";
 import { accessibleGroupIds } from "../scope";
 import { groupCount } from "./groups";
-import { getSettings } from "./organisation";
+import { getSettings, type OrganisationSettings } from "./organisation";
 import { upcomingAndActive } from "./sessions";
 import {
 	COUNTED_SESSION_STATUSES,
@@ -32,8 +32,11 @@ import {
 
 const DAY = 86_400_000;
 
-async function studentsNeedingAttention(ctx: MemberContext, groups: string[] | null) {
-	const settings = await getSettings(ctx.organizationId);
+async function studentsNeedingAttention(
+	ctx: MemberContext,
+	groups: string[] | null,
+	settings: OrganisationSettings,
+) {
 	const since = new Date(Date.now() - 60 * DAY);
 	const where = [
 		eq(sessionAttendee.organizationId, ctx.organizationId),
@@ -95,8 +98,7 @@ async function studentsNeedingAttention(ctx: MemberContext, groups: string[] | n
 }
 
 export async function dashboard(ctx: MemberContext) {
-	const settings = await getSettings(ctx.organizationId);
-	const groups = await accessibleGroupIds(ctx);
+	const [settings, groups] = await Promise.all([getSettings(ctx.organizationId), accessibleGroupIds(ctx)]);
 	const now = Date.now();
 	const scope = groups ? { groupIds: groups } : {};
 	const [sessions, last30, previous30, trend, attention, devices, recent, totals, reviewCount] =
@@ -115,7 +117,7 @@ export async function dashboard(ctx: MemberContext) {
 				timezone: settings.timezone,
 				...scope,
 			}),
-			studentsNeedingAttention(ctx, groups),
+			studentsNeedingAttention(ctx, groups, settings),
 			db
 				.select({
 					id: device.id,
@@ -199,12 +201,11 @@ export const reportSchema = z.object({
 
 export async function report(ctx: MemberContext, query: z.infer<typeof reportSchema>) {
 	assertCan(ctx, "reports.read");
-	const settings = await getSettings(ctx.organizationId);
 	const from = new Date(query.from);
 	const to = new Date(query.to);
 	if (to <= from) throw badRequest("The end date must be after the start date.");
 	if (to.getTime() - from.getTime() > 400 * DAY) throw badRequest("Choose a range of up to 400 days.");
-	const scoped = await accessibleGroupIds(ctx);
+	const [settings, scoped] = await Promise.all([getSettings(ctx.organizationId), accessibleGroupIds(ctx)]);
 	let groupIds = scoped ?? undefined;
 	if (query.groupId) {
 		if (scoped && !scoped.includes(query.groupId)) groupIds = [];
@@ -233,30 +234,32 @@ export async function report(ctx: MemberContext, query: z.infer<typeof reportSch
 			.groupBy(classSession.status),
 	]);
 
-	const groupRows = byGroup.size
-		? await db
-				.select({ id: group.id, name: group.name, colour: group.colour })
-				.from(group)
-				.where(
-					and(
-						eq(group.organizationId, ctx.organizationId),
-						inArray(group.id, [...byGroup.keys()].filter(Boolean)),
-					),
-				)
-		: [];
 	const studentIds = [...byStudent.keys()];
-	const studentRows = studentIds.length
-		? await db
-				.select({
-					id: student.id,
-					code: student.code,
-					givenName: student.givenName,
-					familyName: student.familyName,
-					archivedAt: student.archivedAt,
-				})
-				.from(student)
-				.where(and(eq(student.organizationId, ctx.organizationId), inArray(student.id, studentIds)))
-		: [];
+	const [groupRows, studentRows] = await Promise.all([
+		byGroup.size
+			? db
+					.select({ id: group.id, name: group.name, colour: group.colour })
+					.from(group)
+					.where(
+						and(
+							eq(group.organizationId, ctx.organizationId),
+							inArray(group.id, [...byGroup.keys()].filter(Boolean)),
+						),
+					)
+			: [],
+		studentIds.length
+			? db
+					.select({
+						id: student.id,
+						code: student.code,
+						givenName: student.givenName,
+						familyName: student.familyName,
+						archivedAt: student.archivedAt,
+					})
+					.from(student)
+					.where(and(eq(student.organizationId, ctx.organizationId), inArray(student.id, studentIds)))
+			: [],
+	]);
 
 	const counts = Object.fromEntries(sessionCounts.map((row) => [row.status, row.value]));
 	return {
@@ -316,7 +319,7 @@ export async function reportCsv(ctx: MemberContext, query: z.infer<typeof report
 }
 
 export async function setupProgress(ctx: MemberContext) {
-	const [students, groups, devices, sessions] = await Promise.all([
+	const [students, groups, devices, sessions, memberships] = await Promise.all([
 		db.select({ value: count() }).from(student).where(eq(student.organizationId, ctx.organizationId)),
 		groupCount(ctx.organizationId),
 		db.select({ value: count() }).from(device).where(eq(device.organizationId, ctx.organizationId)),
@@ -329,11 +332,11 @@ export async function setupProgress(ctx: MemberContext) {
 					inArray(classSession.status, ["active", "completed"]),
 				),
 			),
+		db
+			.select({ value: count() })
+			.from(groupMember)
+			.where(and(eq(groupMember.organizationId, ctx.organizationId), isNull(groupMember.leftAt))),
 	]);
-	const memberships = await db
-		.select({ value: count() })
-		.from(groupMember)
-		.where(and(eq(groupMember.organizationId, ctx.organizationId), isNull(groupMember.leftAt)));
 	return {
 		hasGroup: groups > 0,
 		hasStudents: (students[0]?.value ?? 0) > 0 && (memberships[0]?.value ?? 0) > 0,

@@ -17,7 +17,7 @@ import {
 	STATUS_LABELS,
 } from "@attendai/shared/attendance";
 import { toCsv } from "@attendai/shared/csv";
-import { and, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gte, ilike, inArray, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "@/services";
@@ -172,7 +172,7 @@ export const historySchema = z.object({
 	pageSize: z.coerce.number().int().min(10).max(200).default(50),
 });
 
-export async function attendanceHistory(ctx: MemberContext, query: z.infer<typeof historySchema>) {
+async function historyFilter(ctx: MemberContext, query: z.infer<typeof historySchema>) {
 	assertCan(ctx, "sessions.read");
 	const groups = await accessibleGroupIds(ctx);
 	const where: SQL[] = [
@@ -197,21 +197,29 @@ export async function attendanceHistory(ctx: MemberContext, query: z.infer<typeo
 		if (match) where.push(match);
 	}
 
-	const base = db
-		.select({
-			sessionId: classSession.id,
-			sessionTitle: classSession.title,
-			startsAt: classSession.startsAt,
-			groupName: group.name,
-			studentId: student.id,
-			studentName: sql<string>`${student.givenName} || ' ' || ${student.familyName}`,
-			studentCode: student.code,
-			recordId: attendanceRecord.id,
-			status: attendanceRecord.status,
-			method: attendanceRecord.method,
-			checkedInAt: attendanceRecord.checkedInAt,
-			manuallyOverridden: attendanceRecord.manuallyOverridden,
-		})
+	return and(...where);
+}
+
+const historyFields = {
+	sessionId: classSession.id,
+	sessionTitle: classSession.title,
+	startsAt: classSession.startsAt,
+	groupName: group.name,
+	studentId: student.id,
+	studentName: sql<string>`${student.givenName} || ' ' || ${student.familyName}`,
+	studentCode: student.code,
+	recordId: attendanceRecord.id,
+	status: attendanceRecord.status,
+	method: attendanceRecord.method,
+	checkedInAt: attendanceRecord.checkedInAt,
+	manuallyOverridden: attendanceRecord.manuallyOverridden,
+};
+// Session and student ids make the order total, so paging never repeats or skips a row.
+const historyOrder = [desc(classSession.startsAt), classSession.id, student.familyName, student.id];
+
+function historyRows(where: SQL | undefined) {
+	return db
+		.select(historyFields)
 		.from(sessionAttendee)
 		.innerJoin(classSession, eq(classSession.id, sessionAttendee.sessionId))
 		.innerJoin(student, eq(student.id, sessionAttendee.studentId))
@@ -223,28 +231,23 @@ export async function attendanceHistory(ctx: MemberContext, query: z.infer<typeo
 				eq(attendanceRecord.studentId, sessionAttendee.studentId),
 			),
 		)
-		.where(and(...where));
+		.where(where);
+}
 
-	const [countRow] = await db
-		.select({ total: sql<number>`count(*)`.mapWith(Number) })
-		.from(sessionAttendee)
-		.innerJoin(classSession, eq(classSession.id, sessionAttendee.sessionId))
-		.innerJoin(student, eq(student.id, sessionAttendee.studentId))
-		.leftJoin(
-			attendanceRecord,
-			and(
-				eq(attendanceRecord.sessionId, sessionAttendee.sessionId),
-				eq(attendanceRecord.studentId, sessionAttendee.studentId),
-			),
-		)
-		.where(and(...where));
-
-	const items = await base
-		// Session and student ids make the order total, so paging never repeats or skips a row.
-		.orderBy(desc(classSession.startsAt), classSession.id, student.familyName, student.id)
-		.limit(query.pageSize)
-		.offset((query.page - 1) * query.pageSize);
+export async function attendanceHistory(ctx: MemberContext, query: z.infer<typeof historySchema>) {
+	const where = await historyFilter(ctx, query);
+	const [[countRow], items] = await Promise.all([
+		db.select({ total: count() }).from(historyRows(where).as("history")),
+		historyRows(where)
+			.orderBy(...historyOrder)
+			.limit(query.pageSize)
+			.offset((query.page - 1) * query.pageSize),
+	]);
 	return { items, total: countRow?.total ?? 0, page: query.page, pageSize: query.pageSize };
+}
+
+export function csvDateFormat(timezone: string) {
+	return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "short", timeStyle: "short" });
 }
 
 export async function attendanceCsv(
@@ -252,17 +255,8 @@ export async function attendanceCsv(
 	query: z.infer<typeof historySchema>,
 	timezone: string,
 ) {
-	const rows: Awaited<ReturnType<typeof attendanceHistory>>["items"] = [];
-	for (let page = 1; ; page++) {
-		const chunk = await attendanceHistory(ctx, { ...query, page, pageSize: 200 });
-		rows.push(...chunk.items);
-		if (chunk.items.length === 0 || rows.length >= chunk.total) break;
-	}
-	const fmt = new Intl.DateTimeFormat("en-GB", {
-		timeZone: timezone,
-		dateStyle: "short",
-		timeStyle: "short",
-	});
+	const rows = await historyRows(await historyFilter(ctx, query)).orderBy(...historyOrder);
+	const fmt = csvDateFormat(timezone);
 	await audit(db, ctx, {
 		action: "attendance.exported",
 		entityType: "attendance_record",

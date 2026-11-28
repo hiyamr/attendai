@@ -12,8 +12,8 @@ import { cleanKioskCss, KIOSK_CSS_MAX_LENGTH } from "../kiosk-css";
 import { getSettings } from "./organisation";
 
 /** Logos are stored as data URLs so offline kiosks can show them. Keep them small. */
-export const LOGO_MAX_BYTES = 200 * 1024;
-export const KIOSK_WELCOME_MAX_LENGTH = 120;
+const LOGO_MAX_BYTES = 200 * 1024;
+const KIOSK_WELCOME_MAX_LENGTH = 120;
 
 const LOGO_TYPES = {
 	"image/png": (b: Buffer) =>
@@ -53,9 +53,6 @@ export function checkLogo(dataUrl: string): string | null {
 	if (!LOGO_TYPES[type](bytes)) return "That file isn't the image type it claims to be.";
 	return null;
 }
-
-/** Contrast of white button text on the brand colour (WCAG 2). Kept for older callers. */
-export { contrast } from "@attendai/shared/branding";
 
 type StoredTheme = Partial<
 	Pick<

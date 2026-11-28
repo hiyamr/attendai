@@ -16,7 +16,7 @@ function b64(buffer: Buffer): string {
 	return buffer.toString("base64").replace(/=+$/, "");
 }
 
-export function base64url(input: Buffer | string): string {
+function base64url(input: Buffer | string): string {
 	return Buffer.from(input).toString("base64url");
 }
 

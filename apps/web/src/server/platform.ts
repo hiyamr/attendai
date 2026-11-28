@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac } from "node:crypto";
 
 import { platformAdmin, platformAuditLog } from "@attendai/db/schema";
 import { eq } from "drizzle-orm";
@@ -9,6 +9,7 @@ import { ENV } from "@/env.server";
 import { db } from "@/services";
 
 import { getSession } from "./context";
+import { safeEqual } from "./crypto";
 import { AppError } from "./http";
 
 /**
@@ -17,11 +18,11 @@ import { AppError } from "./http";
  * fresh password check on top of the normal sign-in.
  */
 export const ADMIN_CHECK_COOKIE = "attendai_admin_check";
-export const ADMIN_CHECK_MINUTES = 30;
+const ADMIN_CHECK_MINUTES = 30;
 
 export type PlatformActor = { userId: string; name: string; email: string; sessionId: string };
 
-export async function isPlatformAdmin(userId: string): Promise<boolean> {
+async function isPlatformAdmin(userId: string): Promise<boolean> {
 	const [row] = await db
 		.select({ userId: platformAdmin.userId })
 		.from(platformAdmin)
@@ -46,9 +47,7 @@ export function adminCheckValid(value: string | undefined, sessionId: string, no
 	const [expires, sig] = value.split(".");
 	const expiresAt = Number(expires);
 	if (!sig || !Number.isFinite(expiresAt) || expiresAt <= now) return false;
-	const expected = Buffer.from(signature(sessionId, expiresAt));
-	const given = Buffer.from(sig);
-	return expected.length === given.length && timingSafeEqual(expected, given);
+	return safeEqual(signature(sessionId, expiresAt), sig);
 }
 
 type AdminState =

@@ -1,8 +1,7 @@
-import type { ErrorCode } from "@attendai/shared/contracts/api";
 import { NextResponse } from "next/server";
 import { ZodError, type z } from "zod";
 
-const STATUS: Record<ErrorCode, number> = {
+const STATUS = {
 	bad_request: 400,
 	validation_failed: 422,
 	unauthorized: 401,
@@ -16,6 +15,7 @@ const STATUS: Record<ErrorCode, number> = {
 	invalid_code: 400,
 	internal_error: 500,
 };
+type ErrorCode = keyof typeof STATUS;
 
 export class AppError extends Error {
 	constructor(
@@ -43,7 +43,7 @@ export function ok<T>(data: T, init?: ResponseInit): NextResponse {
 	return NextResponse.json({ data }, init);
 }
 
-export function errorResponse(error: unknown): NextResponse {
+function errorResponse(error: unknown): NextResponse {
 	if (error instanceof AppError) {
 		return NextResponse.json(
 			{ error: { code: error.code, message: error.message, details: error.details } },
@@ -107,19 +107,6 @@ export async function parseBody<S extends z.ZodType>(request: Request, schema: S
 export function parseQuery<S extends z.ZodType>(request: Request, schema: S): z.infer<S> {
 	const params = Object.fromEntries(new URL(request.url).searchParams);
 	return schema.parse(params);
-}
-
-export function encodeCursor(value: Record<string, string | number>): string {
-	return Buffer.from(JSON.stringify(value)).toString("base64url");
-}
-
-export function decodeCursor<T>(cursor: string | undefined): T | null {
-	if (!cursor) return null;
-	try {
-		return JSON.parse(Buffer.from(cursor, "base64url").toString()) as T;
-	} catch {
-		throw badRequest("Invalid cursor.");
-	}
 }
 
 export function csvResponse(filename: string, csv: string): Response {

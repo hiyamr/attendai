@@ -2,12 +2,7 @@ import type { RosterPayload } from "@attendai/shared/contracts/device";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { verifySecret } from "@/server/crypto";
-import {
-	buildRoster,
-	getKioskAccess,
-	hasKioskPassphrase,
-	setKioskPassphrase,
-} from "@/server/services/devices";
+import { buildRoster, getKioskAccess, setKioskPassphrase } from "@/server/services/devices";
 import { listMembers } from "@/server/services/organisation";
 
 import { createFixture, decodeJws, expectCode, pairTestDevice, type TestOrgFixture } from "./helpers";
@@ -22,7 +17,7 @@ describe("personal kiosk passphrases", () => {
 	it("refuses short or obvious passphrases", async () => {
 		await expectCode(setKioskPassphrase(a.org.owner, "short"), "bad_request");
 		await expectCode(setKioskPassphrase(a.org.owner, "password"), "bad_request");
-		expect(await hasKioskPassphrase(a.org.owner.memberId)).toBe(false);
+		expect((await getKioskAccess(a.org.owner)).hasPassphrase).toBe(false);
 	});
 
 	it("sends each person's own passphrase hash to the device, never the passphrase", async () => {

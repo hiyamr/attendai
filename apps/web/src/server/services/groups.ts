@@ -1,13 +1,5 @@
-import {
-	classSession,
-	GROUP_COLOURS,
-	group,
-	groupMember,
-	groupTutor,
-	member,
-	student,
-	user,
-} from "@attendai/db/schema";
+import { classSession, group, groupMember, groupTutor, member, student, user } from "@attendai/db/schema";
+import { groupFields } from "@attendai/shared/inputs";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
@@ -21,17 +13,17 @@ import { listSchedules, refreshUpcomingAttendees } from "./sessions";
 import { summary, summaryByGroup, summaryBySession, summaryByStudent } from "./stats";
 
 export const groupInputSchema = z.object({
-	name: z.string().trim().min(1, "Give the group a name.").max(80),
-	description: z.string().trim().max(500).optional(),
-	colour: z.enum(GROUP_COLOURS).default("moss"),
+	name: groupFields.name,
+	description: groupFields.description.optional(),
+	colour: groupFields.colour.default("moss"),
 	lateThresholdMinutes: z.number().int().min(0).max(120).nullable().optional(),
 	windowOpensMinutesBefore: z.number().int().min(0).max(240).nullable().optional(),
 	windowClosesMinutesAfter: z.number().int().min(5).max(480).nullable().optional(),
-	tutorMemberIds: z.array(z.string()).max(50).optional(),
+	tutorMemberIds: groupFields.tutorMemberIds.optional(),
 });
 
 /** Partial updates must not fall back to creation defaults, or omitted fields would be reset. */
-export const groupUpdateSchema = groupInputSchema.extend({ colour: z.enum(GROUP_COLOURS) }).partial();
+export const groupUpdateSchema = groupInputSchema.extend({ colour: groupFields.colour }).partial();
 
 export async function listGroups(ctx: MemberContext, options: { archived?: boolean } = {}) {
 	assertCan(ctx, "groups.read");

@@ -14,7 +14,7 @@ import { db } from "@/services";
 import { audit } from "../audit";
 import { assertCan, type MemberContext } from "../context";
 import { accessibleGroupIds } from "../scope";
-import { attendanceCsv, historySchema } from "./attendance";
+import { attendanceCsv, csvDateFormat, historySchema } from "./attendance";
 import { getSettings } from "./organisation";
 import { exportStudentsCsv } from "./students";
 
@@ -24,12 +24,8 @@ const AUDIT_EXPORT_LIMIT = 20_000;
 export const EXPORT_KINDS = ["students", "attendance", "sessions", "audit"] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
-function formatter(timezone: string) {
-	return new Intl.DateTimeFormat("en-GB", { timeZone: timezone, dateStyle: "short", timeStyle: "short" });
-}
-
 /** Sessions that started in the last 365 days, with expected and attended counts. */
-export async function sessionsCsv(ctx: MemberContext) {
+async function sessionsCsv(ctx: MemberContext) {
 	assertCan(ctx, "sessions.read");
 	const settings = await getSettings(ctx.organizationId);
 	const groups = await accessibleGroupIds(ctx);
@@ -73,7 +69,7 @@ export async function sessionsCsv(ctx: MemberContext) {
 		.leftJoin(device, eq(device.id, classSession.deviceId))
 		.where(and(...where))
 		.orderBy(asc(classSession.startsAt));
-	const fmt = formatter(settings.timezone);
+	const fmt = csvDateFormat(settings.timezone);
 	await audit(db, ctx, {
 		action: "sessions.exported",
 		entityType: "session",
@@ -112,7 +108,7 @@ export async function sessionsCsv(ctx: MemberContext) {
 }
 
 /** Audit trail for administrators. Metadata never contains PINs, tokens or biometric data. */
-export async function auditCsv(ctx: MemberContext) {
+async function auditCsv(ctx: MemberContext) {
 	assertCan(ctx, "audit.read");
 	const settings = await getSettings(ctx.organizationId);
 	const rows = await db
@@ -121,7 +117,7 @@ export async function auditCsv(ctx: MemberContext) {
 		.where(eq(auditLog.organizationId, ctx.organizationId))
 		.orderBy(desc(auditLog.createdAt))
 		.limit(AUDIT_EXPORT_LIMIT);
-	const fmt = formatter(settings.timezone);
+	const fmt = csvDateFormat(settings.timezone);
 	await audit(db, ctx, {
 		action: "audit.exported",
 		entityType: "audit_log",
