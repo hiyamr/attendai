@@ -2,7 +2,6 @@ import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from "node:cr
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
 
-import type { AuthEmail } from "@attendai/auth";
 import type { Database } from "@attendai/db";
 import { devMailbox, organizationMailSettings } from "@attendai/db/schema";
 import { eq } from "drizzle-orm";
@@ -14,6 +13,45 @@ export type EmailConfig = {
 	EMAIL_FROM?: string;
 	BETTER_AUTH_SECRET?: string;
 };
+
+export type Email = {
+	to: string;
+	subject: string;
+	text: string;
+	html: string;
+	category: "password_reset" | "invitation" | "consent_request" | "notification" | "test";
+	/** Sent on behalf of this organisation, through its own mail server when it has one. */
+	organizationId?: string;
+};
+
+export type EmailBrand = { name: string; band: string; bandText: string; button: string };
+
+export function escapeHtml(value: string): string {
+	return value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+/** The account emails' layout: heading, one paragraph, one button. */
+export function emailHtml(
+	heading: string,
+	body: string,
+	action: string,
+	url: string,
+	footer: string,
+	brand: EmailBrand | null = null,
+): string {
+	const header = brand
+		? `<p style="margin:-32px -32px 24px;padding:16px 32px;border-radius:8px 8px 0 0;background:${brand.band};color:${brand.bandText};font-weight:600;letter-spacing:-0.01em">${escapeHtml(brand.name)}</p>`
+		: '<p style="margin:0 0 24px;font-weight:600;letter-spacing:-0.01em">AttendAI</p>';
+	const button = brand?.button ?? "#1f5c4a";
+	return `<!doctype html><html lang="en-GB"><body style="margin:0;padding:32px;background:#f5f4f0;font-family:system-ui,-apple-system,'Segoe UI',sans-serif;color:#1d2321">
+<table role="presentation" width="100%" style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e3e1da;border-radius:8px"><tr><td style="padding:32px">
+${header}
+<h1 style="margin:0 0 12px;font-size:20px;line-height:1.3">${heading}</h1>
+<p style="margin:0 0 24px;line-height:1.55">${body}</p>
+<a href="${url}" style="display:inline-block;background:${button};color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:6px;font-weight:500">${action}</a>
+<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#5d6460">${footer}</p>
+</td></tr></table></body></html>`;
+}
 
 export type EmailDelivery = "organisation" | "smtp" | "development_mailbox" | "unavailable";
 
@@ -152,7 +190,7 @@ export function createMailer(config: EmailConfig, database: Database) {
 		return server?.enabled ? server : null;
 	}
 
-	return async function sendEmail(email: AuthEmail): Promise<void> {
+	return async function sendEmail(email: Email): Promise<void> {
 		const server = email.organizationId ? await organisationServer(email.organizationId) : null;
 		if (server) {
 			const address = await resolveMailHost(config, server.host);

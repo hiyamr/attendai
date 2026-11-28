@@ -7,7 +7,6 @@
 		"build": "next build",
 		"check-types": "tsc --noEmit",
 		"start": "next start",
-		"env:generate": "varlock codegen",
 		"auth:generate": "varlock run -- pnpm dlx auth@latest generate --config src/services.ts --output ../../packages/db/src/schema/auth.ts --yes",
 		"db:seed": "varlock run -- tsx scripts/seed.ts",
 		"admin": "varlock run -- tsx scripts/admin.ts",
@@ -15,14 +14,14 @@
 		"test:e2e": "playwright test"
 	},
 	"dependencies": {
-		"@attendai/auth": "workspace:*",
 		"@attendai/db": "workspace:*",
 		"@attendai/shared": "workspace:*",
 		"@attendai/ui": "workspace:*",
+		"@better-auth/core": "1.7.22",
+		"@better-auth/drizzle-adapter": "1.7.22",
 		"@hookform/resolvers": "^7.0.9",
 		"@tanstack/react-query": "^5.108.4",
 		"@varlock/nextjs-integration": "2.0.1",
-		"babel-plugin-react-compiler": "^1.0.0",
 		"better-auth": "catalog:",
 		"dexie": "^4.4.7",
 		"drizzle-orm": "catalog:",
@@ -41,7 +40,6 @@
 		"zod": "catalog:"
 	},
 	"devDependencies": {
-		"@attendai/config": "workspace:*",
 		"@axe-core/playwright": "^4.14.1",
 		"@playwright/test": "^1.65.1",
 		"@tailwindcss/postcss": "catalog:",
@@ -49,6 +47,7 @@
 		"@types/nodemailer": "^8.0.2",
 		"@types/react": "catalog:",
 		"@types/react-dom": "catalog:",
+		"babel-plugin-react-compiler": "^1.0.0",
 		"tailwindcss": "catalog:",
 		"tsx": "^4.23.15",
 		"typescript": "catalog:",
