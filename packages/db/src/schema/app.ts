@@ -1,3 +1,4 @@
+import { GROUP_COLOURS } from "@attendai/shared/branding";
 import { sql } from "drizzle-orm";
 import {
 	boolean,
@@ -234,8 +235,8 @@ export const device = pgTable(
 		updatedAt: updatedAt(),
 	},
 	(t) => [
+		// Also serves lookups by organisation alone.
 		unique("device_org_id_uq").on(t.organizationId, t.id),
-		index("device_org_idx").on(t.organizationId),
 	],
 );
 
@@ -264,8 +265,6 @@ export const studentEnrolment = pgTable(
 	],
 );
 
-export const GROUP_COLOURS = ["moss", "clay", "ink", "ochre", "plum", "slate"] as const;
-
 export const group = pgTable(
 	"class_group",
 	{
@@ -282,8 +281,8 @@ export const group = pgTable(
 		updatedAt: updatedAt(),
 	},
 	(t) => [
+		// Also serves lookups by organisation alone.
 		unique("class_group_org_id_uq").on(t.organizationId, t.id),
-		index("class_group_org_idx").on(t.organizationId),
 	],
 );
 
@@ -554,6 +553,7 @@ export const attendanceEvent = pgTable(
 		}).onDelete("cascade"),
 		index("attendance_event_org_received_idx").on(t.organizationId, t.receivedAt),
 		index("attendance_event_review_idx").on(t.organizationId, t.outcome),
+		index("attendance_event_session_student_idx").on(t.sessionId, t.studentId),
 	],
 );
 

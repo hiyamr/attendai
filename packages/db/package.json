@@ -10,7 +10,6 @@
 		"check-types": "tsc --noEmit",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
-		"db:migrate:deploy": "drizzle-kit migrate",
 		"db:studio": "drizzle-kit studio",
 		"db:migrate": "drizzle-kit migrate",
 		"db:start": "docker compose up -d",
@@ -19,9 +18,9 @@
 		"db:down": "docker compose down"
 	},
 	"dependencies": {
+		"@attendai/shared": "workspace:*",
 		"drizzle-orm": "catalog:",
-		"pg": "^8.23.1",
-		"zod": "catalog:"
+		"pg": "^8.23.1"
 	},
 	"devDependencies": {
 		"@attendai/config": "workspace:*",
