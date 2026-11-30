@@ -4,7 +4,7 @@ import { Button } from "@attendai/ui/components/button";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -18,15 +18,13 @@ const schema = z.object({
 	password: z.string().min(1, "Enter your password."),
 });
 
-export function SignInForm() {
+export function SignInForm({ reset, next }: { reset: boolean; next: string | null }) {
 	const router = useRouter();
-	const params = useSearchParams();
 	const [error, setError] = useState<string | null>(null);
 	const form = useForm<z.infer<typeof schema>>({
 		resolver: zodResolver(schema),
 		defaultValues: { email: "", password: "" },
 	});
-	const reset = params.get("reset") === "1";
 
 	return (
 		<div className="space-y-7">
@@ -52,7 +50,7 @@ export function SignInForm() {
 						);
 						return;
 					}
-					router.push(safeNext(params.get("next"), window.location.origin) as never);
+					router.push(safeNext(next, window.location.origin) as never);
 					router.refresh();
 				})}
 			>

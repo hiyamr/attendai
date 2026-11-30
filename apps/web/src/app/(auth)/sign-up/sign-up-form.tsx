@@ -1,10 +1,11 @@
 "use client";
 
+import { passwordField } from "@attendai/shared/inputs";
 import { Button } from "@attendai/ui/components/button";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { zodResolver } from "@hookform/resolvers/zod";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
@@ -15,17 +16,15 @@ import { authClient } from "@/lib/auth-client";
 const schema = z.object({
 	name: z.string().trim().min(1, "Enter your name.").max(80),
 	email: z.email("Enter a valid email address."),
-	password: z.string().min(10, "Use at least 10 characters.").max(128, "Use 128 characters or fewer."),
+	password: passwordField,
 });
 
-export function SignUpForm() {
+export function SignUpForm({ invitation, email }: { invitation: string | null; email: string }) {
 	const router = useRouter();
-	const params = useSearchParams();
-	const invitation = params.get("invitation");
 	const [error, setError] = useState<string | null>(null);
 	const form = useForm<z.infer<typeof schema>>({
 		resolver: zodResolver(schema),
-		defaultValues: { name: "", email: params.get("email") ?? "", password: "" },
+		defaultValues: { name: "", email, password: "" },
 	});
 
 	return (
