@@ -2,9 +2,8 @@
 
 import { Toaster } from "@attendai/ui/components/sonner";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ThemeProvider } from "next-themes";
 import { useState } from "react";
-
-import { ThemeProvider } from "./theme-provider";
 
 export default function Providers({ children }: { children: React.ReactNode }) {
 	const [queryClient] = useState(
