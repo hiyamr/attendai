@@ -1,5 +1,6 @@
 "use client";
 
+import { studentFields } from "@attendai/shared/inputs";
 import { Button } from "@attendai/ui/components/button";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
@@ -18,19 +19,7 @@ import { ApiError, api, errorMessage } from "@/lib/api";
 
 import { GroupChecklist, type GroupOption } from "./group-checklist";
 
-const baseSchema = z.object({
-	givenName: z.string().trim().min(1, "Enter a given name.").max(80, "Use 80 characters or fewer."),
-	familyName: z.string().trim().max(80, "Use 80 characters or fewer."),
-	code: z
-		.string()
-		.trim()
-		.max(24, "Use 24 characters or fewer.")
-		.regex(/^[A-Za-z0-9-]*$/, "Use letters, numbers and hyphens only."),
-	email: z.union([z.literal(""), z.email("Enter a valid email address, or leave it blank.")]),
-	notes: z.string().max(2000, "Keep notes under 2,000 characters."),
-	groupIds: z.array(z.string()),
-	askConsent: z.boolean(),
-});
+const baseSchema = z.object({ ...studentFields, askConsent: z.boolean() });
 type Values = z.infer<typeof baseSchema>;
 
 export function StudentForm({

@@ -7,10 +7,13 @@ import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Switch } from "@attendai/ui/components/switch";
 import { cn } from "@attendai/ui/lib/utils";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { CircleAlert, CircleCheck, Send } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { FieldShell } from "@/components/app/form-controls";
 import { FormAlert, TextField } from "@/components/auth/form-bits";
@@ -36,22 +39,36 @@ type MailSettings = {
 	fallback: "organisation" | "smtp" | "development_mailbox" | "unavailable";
 };
 
-type Values = {
-	host: string;
-	port: string;
-	security: Security;
-	username: string;
-	password: string;
-	clearPassword: boolean;
-	fromName: string;
-	fromAddress: string;
-	replyTo: string;
-};
-
 type TestResult = { ok: boolean; error: string | null; at: string; to: string | null };
 
 const DEFAULT_PORT: Record<Security, number> = { starttls: 587, tls: 465, none: 25 };
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const schema = z
+	.object({
+		host: z.string(),
+		port: z.string(),
+		security: z.enum(["starttls", "tls", "none"]),
+		username: z.string(),
+		password: z.string(),
+		clearPassword: z.boolean(),
+		fromName: z.string(),
+		fromAddress: z.string(),
+		replyTo: z.string(),
+	})
+	.superRefine((v, ctx) => {
+		const flag = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+		const port = Number(v.port);
+		if (!v.host.trim()) flag("host", "Enter the mail server address.");
+		if (!Number.isInteger(port) || port < 1 || port > 65535)
+			flag("port", "Enter a port between 1 and 65535.");
+		if (v.password && !v.username.trim()) flag("password", "Add the username that goes with this password.");
+		if (!EMAIL.test(v.fromAddress.trim())) flag("fromAddress", "Enter the address emails come from.");
+		if (v.replyTo.trim() && !EMAIL.test(v.replyTo.trim())) flag("replyTo", "Enter a valid email address.");
+	});
+type Values = z.infer<typeof schema>;
+
+const testSchema = z.object({ recipient: z.string().trim().regex(EMAIL) });
 
 const FALLBACK: Record<MailSettings["fallback"], string> = {
 	organisation: "",
@@ -95,84 +112,70 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 	const router = useRouter();
 	const ids = { switch: useId(), security: useId(), recipient: useId() };
 	const [saved, setSaved] = useState(initial);
-	const [values, setValues] = useState(() => toValues(initial));
-	const [pending, setPending] = useState(false);
-	const [toggling, setToggling] = useState(false);
-	const [testing, setTesting] = useState(false);
+	const [toggling, startToggle] = useTransition();
 	const [error, setError] = useState<string | null>(null);
-	// Missing fields are only flagged once someone tries to save, not while they're still typing.
-	const [attempted, setAttempted] = useState(false);
-	const [recipient, setRecipient] = useState(userEmail);
+	const form = useForm<Values>({
+		resolver: zodResolver(schema),
+		mode: "onChange",
+		defaultValues: toValues(initial),
+	});
+	const values = useWatch({ control: form.control }) as Values;
+	const { errors, isDirty: dirty, isSubmitted: attempted, isSubmitting: pending } = form.formState;
+	const testForm = useForm<z.infer<typeof testSchema>>({
+		resolver: zodResolver(testSchema),
+		defaultValues: { recipient: userEmail },
+	});
+	const recipient = useWatch({ control: testForm.control, name: "recipient" });
+	const testing = testForm.formState.isSubmitting;
 	const [test, setTest] = useState<TestResult | null>(
 		initial.lastTestAt
 			? { ok: !initial.lastTestError, error: initial.lastTestError, at: initial.lastTestAt, to: null }
 			: null,
 	);
 
-	const base = toValues(saved);
-	const dirty = (Object.keys(values) as (keyof Values)[]).some((key) => values[key] !== base[key]);
-	const port = Number(values.port);
-	const problems = {
-		host: values.host.trim() ? null : "Enter the mail server address.",
-		port: Number.isInteger(port) && port >= 1 && port <= 65535 ? null : "Enter a port between 1 and 65535.",
-		password:
-			values.password && !values.username.trim() ? "Add the username that goes with this password." : null,
-		fromAddress: EMAIL.test(values.fromAddress.trim()) ? null : "Enter the address emails come from.",
-		replyTo:
-			!values.replyTo.trim() || EMAIL.test(values.replyTo.trim()) ? null : "Enter a valid email address.",
-	};
-	const show = (key: keyof typeof problems, typed: string) =>
-		(attempted || typed.trim() !== "") && problems[key] ? (problems[key] ?? undefined) : undefined;
-	const set = <K extends keyof Values>(key: K, value: Values[K]) =>
-		setValues((v) => ({ ...v, [key]: value }));
+	// Missing fields are only flagged once someone tries to save, not while they're still typing.
+	const show = (key: "host" | "port" | "password" | "fromAddress" | "replyTo") =>
+		attempted || values[key].trim() !== "" ? errors[key]?.message : undefined;
 	const recipientValid = EMAIL.test(recipient.trim());
 
-	async function save(event: React.FormEvent) {
-		event.preventDefault();
-		if (!dirty) return;
-		if (Object.values(problems).some(Boolean)) {
-			setAttempted(true);
-			setError("Some details are missing or wrong. They're marked above.");
-			return;
-		}
-		setAttempted(false);
-		setPending(true);
-		setError(null);
-		try {
-			const next = normalise(
-				await api<MailSettings>("/organisation/mail", {
-					method: "PUT",
-					json: {
-						host: values.host.trim(),
-						port,
-						security: values.security,
-						username: values.username.trim() || null,
-						...(values.clearPassword
-							? { password: null }
-							: values.password
-								? { password: values.password }
-								: {}),
-						fromName: values.fromName.trim() || null,
-						fromAddress: values.fromAddress.trim(),
-						replyTo: values.replyTo.trim() || null,
-					},
-				}),
-			);
-			setSaved(next);
-			setValues(toValues(next));
-			toast.success(
-				saved.configured ? "Mail server details saved" : "Saved. Send a test email to check them.",
-			);
-			router.refresh();
-		} catch (caught) {
-			setError(errorMessage(caught));
-		} finally {
-			setPending(false);
-		}
-	}
+	const save = form.handleSubmit(
+		async (values) => {
+			if (!dirty) return;
+			setError(null);
+			try {
+				const next = normalise(
+					await api<MailSettings>("/organisation/mail", {
+						method: "PUT",
+						json: {
+							host: values.host.trim(),
+							port: Number(values.port),
+							security: values.security,
+							username: values.username.trim() || null,
+							...(values.clearPassword
+								? { password: null }
+								: values.password
+									? { password: values.password }
+									: {}),
+							fromName: values.fromName.trim() || null,
+							fromAddress: values.fromAddress.trim(),
+							replyTo: values.replyTo.trim() || null,
+						},
+					}),
+				);
+				setSaved(next);
+				form.reset(toValues(next));
+				toast.success(
+					saved.configured ? "Mail server details saved" : "Saved. Send a test email to check them.",
+				);
+				router.refresh();
+			} catch (caught) {
+				setError(errorMessage(caught));
+			}
+		},
+		() => setError("Some details are missing or wrong. They're marked above."),
+	);
 
 	async function toggle(enabled: boolean) {
-		setToggling(true);
 		try {
 			const next = normalise(
 				await api<MailSettings>("/organisation/mail/enabled", { method: "PUT", json: { enabled } }),
@@ -183,16 +186,11 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 			router.refresh();
 		} catch (caught) {
 			toast.error(errorMessage(caught));
-		} finally {
-			setToggling(false);
 		}
 	}
 
-	async function sendTest(event: React.FormEvent) {
-		event.preventDefault();
-		if (!recipientValid || dirty || !saved.configured) return;
-		setTesting(true);
-		const to = recipient.trim();
+	const sendTest = testForm.handleSubmit(async ({ recipient: to }) => {
+		if (dirty || !saved.configured) return;
 		try {
 			const result = await api<{ ok: boolean; error: string | null; sentTo: string }>(
 				"/organisation/mail/test",
@@ -204,10 +202,8 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 			setTest({ ok: result.ok, error: result.error, at: new Date().toISOString(), to: result.sentTo });
 		} catch (caught) {
 			setTest({ ok: false, error: errorMessage(caught), at: new Date().toISOString(), to });
-		} finally {
-			setTesting(false);
 		}
-	}
+	});
 
 	const tested = test?.ok === true;
 	const status = !saved.configured
@@ -238,7 +234,7 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 							id={ids.switch}
 							checked={saved.enabled}
 							disabled={!saved.configured || toggling}
-							onCheckedChange={(next) => void toggle(next)}
+							onCheckedChange={(next) => startToggle(() => toggle(next))}
 						/>
 					</div>
 				</div>
@@ -253,8 +249,7 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 							dirty={dirty}
 							pending={pending}
 							onDiscard={() => {
-								setValues(base);
-								setAttempted(false);
+								form.reset(toValues(saved));
 								setError(null);
 							}}
 							form="mail-settings"
@@ -266,36 +261,41 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 							<div className="grid gap-4 @2xl:grid-cols-[minmax(0,1fr)_6rem_15rem]">
 								<TextField
 									label="SMTP server"
-									value={values.host}
-									onChange={(e) => set("host", e.target.value)}
 									placeholder="smtp.example.com"
 									autoComplete="off"
 									spellCheck={false}
-									error={show("host", values.host)}
+									error={show("host")}
+									{...form.register("host")}
 								/>
-								<TextField
-									label="Port"
-									inputMode="numeric"
-									value={values.port}
-									onChange={(e) => set("port", e.target.value.replace(/\D/g, "").slice(0, 5))}
-									error={show("port", values.port)}
+								<Controller
+									control={form.control}
+									name="port"
+									render={({ field }) => (
+										<TextField
+											label="Port"
+											inputMode="numeric"
+											{...field}
+											onChange={(e) => field.onChange(e.target.value.replace(/\D/g, "").slice(0, 5))}
+											error={show("port")}
+										/>
+									)}
 								/>
 								<FieldShell label="Encryption" htmlFor={ids.security}>
 									<NativeSelect
 										id={ids.security}
-										value={values.security}
 										className="h-10 w-full"
-										onChange={(e) => {
-											const security = e.target.value as Security;
-											setValues((v) => ({
-												...v,
-												security,
+										{...form.register("security", {
+											onChange: (e) => {
+												const security = e.target.value as Security;
 												// Move the port along with it while it's still one of the defaults.
-												port: Object.values(DEFAULT_PORT).includes(Number(v.port))
-													? String(DEFAULT_PORT[security])
-													: v.port,
-											}));
-										}}
+												if (Object.values(DEFAULT_PORT).includes(Number(form.getValues("port")))) {
+													form.setValue("port", String(DEFAULT_PORT[security]), {
+														shouldDirty: true,
+														shouldValidate: true,
+													});
+												}
+											},
+										})}
 									>
 										<NativeSelectOption value="starttls">STARTTLS, port 587</NativeSelectOption>
 										<NativeSelectOption value="tls">SSL/TLS, port 465</NativeSelectOption>
@@ -314,18 +314,15 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 											<Optional />
 										</>
 									}
-									value={values.username}
-									onChange={(e) => set("username", e.target.value)}
 									autoComplete="off"
 									spellCheck={false}
 									hint="Usually your full email address."
+									{...form.register("username", { deps: "password" })}
 								/>
 								<TextField
 									label="Password"
 									type="password"
-									value={values.password}
 									disabled={values.clearPassword}
-									onChange={(e) => set("password", e.target.value)}
 									autoComplete="new-password"
 									placeholder={
 										values.clearPassword
@@ -334,15 +331,16 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 												? "••••••••••"
 												: ""
 									}
-									error={show("password", values.password)}
+									error={show("password")}
 									labelAction={
 										saved.hasPassword ? (
 											<button
 												type="button"
 												className="text-primary focus-visible:ring-ring rounded-sm text-xs underline-offset-4 outline-none hover:underline focus-visible:ring-2"
-												onClick={() =>
-													setValues((v) => ({ ...v, clearPassword: !v.clearPassword, password: "" }))
-												}
+												onClick={() => {
+													form.setValue("clearPassword", !values.clearPassword, { shouldDirty: true });
+													form.setValue("password", "", { shouldDirty: true, shouldValidate: true });
+												}}
 											>
 												{values.clearPassword ? "Keep saved password" : "Remove saved password"}
 											</button>
@@ -353,6 +351,7 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 											? "Saved and encrypted. Leave it blank to keep it."
 											: "Stored encrypted and never shown again. Use an app password if your provider has them."
 									}
+									{...form.register("password")}
 								/>
 							</div>
 						</Group>
@@ -362,11 +361,10 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 								<TextField
 									label="From address"
 									type="email"
-									value={values.fromAddress}
-									onChange={(e) => set("fromAddress", e.target.value)}
 									placeholder="attendance@example.com"
-									error={show("fromAddress", values.fromAddress)}
+									error={show("fromAddress")}
 									hint="Your provider has to allow sending from it."
+									{...form.register("fromAddress")}
 								/>
 								<TextField
 									label={
@@ -375,10 +373,9 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 											<Optional />
 										</>
 									}
-									value={values.fromName}
 									maxLength={80}
-									onChange={(e) => set("fromName", e.target.value)}
 									hint="Shown as the sender in inboxes."
+									{...form.register("fromName")}
 								/>
 								<TextField
 									label={
@@ -388,10 +385,9 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 										</>
 									}
 									type="email"
-									value={values.replyTo}
-									onChange={(e) => set("replyTo", e.target.value)}
-									error={show("replyTo", values.replyTo)}
+									error={show("replyTo")}
 									hint="Where replies go, if not the from address."
+									{...form.register("replyTo")}
 								/>
 							</div>
 						</Group>
@@ -409,11 +405,10 @@ export function MailSettingsForm({ initial, userEmail }: { initial: MailSettings
 							<Input
 								id={ids.recipient}
 								type="email"
-								value={recipient}
-								onChange={(e) => setRecipient(e.target.value)}
 								aria-invalid={recipient && !recipientValid ? true : undefined}
 								className="h-10"
 								autoComplete="email"
+								{...testForm.register("recipient")}
 							/>
 						</div>
 						<Button

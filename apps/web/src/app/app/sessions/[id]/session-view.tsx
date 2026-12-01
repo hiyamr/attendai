@@ -22,12 +22,14 @@ import { Label } from "@attendai/ui/components/label";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
 import { cn } from "@attendai/ui/lib/utils";
-import { useQuery } from "@tanstack/react-query";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { MoreHorizontal, Play, Search, Square, UserPlus, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useMemo, useState } from "react";
+import { useId, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FieldShell, MinutesInput } from "@/components/app/form-controls";
@@ -35,6 +37,7 @@ import { GroupTag } from "@/components/app/group";
 import { useCan } from "@/components/app/org-context";
 import { PageHeader } from "@/components/app/page-header";
 import { MethodLabel, StatusPill } from "@/components/app/status";
+import { StudentPickerDialog } from "@/components/app/student-picker-dialog";
 import { api, errorMessage } from "@/lib/api";
 import { formatLongDate, formatTime, formatTimeRange } from "@/lib/format";
 
@@ -106,15 +109,13 @@ export function SessionView({
 	const finished = session.status === "completed";
 	const cancelled = session.status === "cancelled";
 
-	const visible = useMemo(() => {
-		const q = query.trim().toLowerCase();
-		return session.attendees.filter((a) => {
-			if (q && !a.name.toLowerCase().includes(q) && !a.code.toLowerCase().includes(q)) return false;
-			if (filter === "waiting") return !a.status;
-			if (filter !== "all") return a.status === filter;
-			return true;
-		});
-	}, [session.attendees, query, filter]);
+	const q = query.trim().toLowerCase();
+	const visible = session.attendees.filter((a) => {
+		if (q && !a.name.toLowerCase().includes(q) && !a.code.toLowerCase().includes(q)) return false;
+		if (filter === "waiting") return !a.status;
+		if (filter !== "all") return a.status === filter;
+		return true;
+	});
 
 	async function run(path: string, label: string, json?: unknown) {
 		setBusy(path);
@@ -416,11 +417,19 @@ export function SessionView({
 			{editing ? (
 				<EditDialog open onOpenChange={setEditing} session={session} timezone={timezone} devices={devices} />
 			) : null}
-			<AddStudentsDialog
+			<StudentPickerDialog
 				open={adding}
 				onOpenChange={setAdding}
-				sessionId={session.id}
-				existing={session.attendees.map((a) => a.studentId)}
+				title="Add students to this session"
+				description="They are added to this session only, not to the group."
+				excludeIds={session.attendees.map((a) => a.studentId)}
+				emptyMessage="No students found."
+				noMatchMessage="No students found."
+				onAdd={async (studentIds) => {
+					await api(`/sessions/${session.id}/attendees`, { method: "POST", json: { studentIds } });
+					toast.success(`${studentIds.length} added`);
+					router.refresh();
+				}}
 			/>
 		</div>
 	);
@@ -436,6 +445,8 @@ function Figure({ label, value, hint }: { label: string; value: string; hint?: s
 	);
 }
 
+const correctionSchema = z.object({ reason: z.string().trim().min(1) });
+
 function CorrectionDialog({
 	correction,
 	onClose,
@@ -446,16 +457,21 @@ function CorrectionDialog({
 	onSubmit: (reason: string) => Promise<void>;
 }) {
 	const id = useId();
-	const [reason, setReason] = useState("");
-	const [pending, setPending] = useState(false);
+	const form = useForm<z.infer<typeof correctionSchema>>({
+		resolver: zodResolver(correctionSchema),
+		defaultValues: { reason: "" },
+	});
+	const reason = useWatch({ control: form.control, name: "reason" });
+	const pending = form.formState.isSubmitting;
+	function close() {
+		form.reset();
+		onClose();
+	}
 	return (
 		<Dialog
 			open={correction !== null}
 			onOpenChange={(open) => {
-				if (!open) {
-					setReason("");
-					onClose();
-				}
+				if (!open) close();
 			}}
 		>
 			<DialogContent>
@@ -468,29 +484,24 @@ function CorrectionDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<form
-					onSubmit={async (event) => {
-						event.preventDefault();
-						if (!reason.trim()) return;
-						setPending(true);
-						await onSubmit(reason.trim());
-						setPending(false);
-						setReason("");
-					}}
+					onSubmit={form.handleSubmit(async (values) => {
+						await onSubmit(values.reason);
+						form.reset();
+					})}
 					className="space-y-4"
 				>
 					<div className="space-y-1.5">
 						<Label htmlFor={id}>Reason</Label>
 						<Textarea
 							id={id}
-							value={reason}
-							onChange={(e) => setReason(e.target.value)}
 							placeholder="For example: arrived with a note from the bus company"
 							rows={3}
 							required
+							{...form.register("reason")}
 						/>
 					</div>
 					<DialogFooter>
-						<Button type="button" variant="ghost" onClick={onClose}>
+						<Button type="button" variant="ghost" onClick={close}>
 							Keep as it is
 						</Button>
 						<Button type="submit" disabled={!reason.trim() || pending}>
@@ -503,6 +514,20 @@ function CorrectionDialog({
 		</Dialog>
 	);
 }
+
+const minutesField = (min: number, max: number) => {
+	const message = `Use between ${min} and ${max} minutes.`;
+	return z.number({ error: message }).int(message).min(min, message).max(max, message);
+};
+const editSchema = z.object({
+	title: z.string().trim().min(1, "Give the session a title."),
+	date: z.string(),
+	time: z.string(),
+	duration: minutesField(10, 720),
+	late: minutesField(0, 120),
+	deviceId: z.string(),
+	notes: z.string(),
+});
 
 function EditDialog({
 	open,
@@ -518,17 +543,21 @@ function EditDialog({
 	devices: { id: string; name: string }[];
 }) {
 	const router = useRouter();
-	const startDate = new Date(session.startsAt).toLocaleDateString("en-CA", { timeZone: timezone });
-	const [title, setTitle] = useState(session.title);
-	const [date, setDate] = useState(startDate);
-	const [time, setTime] = useState(formatTime(session.startsAt, timezone));
-	const [duration, setDuration] = useState(
-		Math.round((new Date(session.endsAt).getTime() - new Date(session.startsAt).getTime()) / 60_000),
-	);
-	const [late, setLate] = useState(session.lateThresholdMinutes);
-	const [deviceId, setDeviceId] = useState(session.device?.id ?? "");
-	const [notes, setNotes] = useState(session.notes ?? "");
-	const [pending, setPending] = useState(false);
+	const form = useForm<z.infer<typeof editSchema>>({
+		resolver: zodResolver(editSchema),
+		defaultValues: {
+			title: session.title,
+			date: new Date(session.startsAt).toLocaleDateString("en-CA", { timeZone: timezone }),
+			time: formatTime(session.startsAt, timezone),
+			duration: Math.round(
+				(new Date(session.endsAt).getTime() - new Date(session.startsAt).getTime()) / 60_000,
+			),
+			late: session.lateThresholdMinutes,
+			deviceId: session.device?.id ?? "",
+			notes: session.notes ?? "",
+		},
+	});
+	const { errors, isSubmitting: pending } = form.formState;
 	const scheduled = session.status === "scheduled";
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
@@ -543,18 +572,18 @@ function EditDialog({
 				</DialogHeader>
 				<form
 					className="space-y-4"
-					onSubmit={async (event) => {
-						event.preventDefault();
-						setPending(true);
+					onSubmit={form.handleSubmit(async (values) => {
 						try {
 							await api(`/sessions/${session.id}`, {
 								method: "PATCH",
 								json: {
-									title,
-									lateThresholdMinutes: late,
-									deviceId: deviceId || null,
-									notes: notes || null,
-									...(scheduled ? { date, startTime: time, durationMinutes: duration } : {}),
+									title: values.title,
+									lateThresholdMinutes: values.late,
+									deviceId: values.deviceId || null,
+									notes: values.notes || null,
+									...(scheduled
+										? { date: values.date, startTime: values.time, durationMinutes: values.duration }
+										: {}),
 								},
 							});
 							toast.success("Session updated");
@@ -562,36 +591,56 @@ function EditDialog({
 							router.refresh();
 						} catch (caught) {
 							toast.error(errorMessage(caught));
-						} finally {
-							setPending(false);
 						}
-					}}
+					})}
 				>
-					<FieldShell label="Title" htmlFor="edit-title">
-						<Input id="edit-title" value={title} onChange={(e) => setTitle(e.target.value)} required />
+					<FieldShell label="Title" htmlFor="edit-title" error={errors.title?.message}>
+						<Input
+							id="edit-title"
+							required
+							aria-invalid={errors.title ? true : undefined}
+							{...form.register("title")}
+						/>
 					</FieldShell>
 					{scheduled ? (
 						<div className="grid gap-4 sm:grid-cols-3">
 							<FieldShell label="Date" htmlFor="edit-date">
-								<Input id="edit-date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+								<Input id="edit-date" type="date" {...form.register("date")} />
 							</FieldShell>
 							<FieldShell label="Start" htmlFor="edit-time">
-								<Input id="edit-time" type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+								<Input id="edit-time" type="time" {...form.register("time")} />
 							</FieldShell>
-							<FieldShell label="Duration" htmlFor="edit-duration">
-								<MinutesInput id="edit-duration" value={duration} onChange={setDuration} min={10} max={720} />
+							<FieldShell label="Duration" htmlFor="edit-duration" error={errors.duration?.message}>
+								<Controller
+									control={form.control}
+									name="duration"
+									render={({ field }) => (
+										<MinutesInput
+											id="edit-duration"
+											value={field.value}
+											onChange={field.onChange}
+											min={10}
+											max={720}
+										/>
+									)}
+								/>
 							</FieldShell>
 						</div>
 					) : null}
 					<div className="grid gap-4 sm:grid-cols-2">
-						<FieldShell label="Late after" htmlFor="edit-late">
-							<MinutesInput id="edit-late" value={late} onChange={setLate} max={120} />
+						<FieldShell label="Late after" htmlFor="edit-late" error={errors.late?.message}>
+							<Controller
+								control={form.control}
+								name="late"
+								render={({ field }) => (
+									<MinutesInput id="edit-late" value={field.value} onChange={field.onChange} max={120} />
+								)}
+							/>
 						</FieldShell>
 						<FieldShell label="Device" htmlFor="edit-device">
 							<select
 								id="edit-device"
-								value={deviceId}
-								onChange={(e) => setDeviceId(e.target.value)}
+								{...form.register("deviceId")}
 								className="border-input bg-surface h-9 w-full rounded-md border px-2.5 text-sm"
 							>
 								<option value="">Any device for this group</option>
@@ -604,7 +653,7 @@ function EditDialog({
 						</FieldShell>
 					</div>
 					<FieldShell label="Notes" htmlFor="edit-notes">
-						<Textarea id="edit-notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
+						<Textarea id="edit-notes" rows={3} {...form.register("notes")} />
 					</FieldShell>
 					<DialogFooter>
 						<Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
@@ -616,108 +665,6 @@ function EditDialog({
 						</Button>
 					</DialogFooter>
 				</form>
-			</DialogContent>
-		</Dialog>
-	);
-}
-
-type StudentOption = { id: string; name: string; code: string };
-
-function AddStudentsDialog({
-	open,
-	onOpenChange,
-	sessionId,
-	existing,
-}: {
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	sessionId: string;
-	existing: string[];
-}) {
-	const router = useRouter();
-	const [q, setQ] = useState("");
-	const [selected, setSelected] = useState<string[]>([]);
-	const [pending, setPending] = useState(false);
-	const results = useQuery({
-		queryKey: ["student-search", q],
-		queryFn: () =>
-			api<{ items: StudentOption[] }>(`/students?pageSize=25&status=active&q=${encodeURIComponent(q)}`),
-		enabled: open,
-	});
-	const options = (results.data?.items ?? []).filter((s) => !existing.includes(s.id));
-	return (
-		<Dialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) setSelected([]);
-				onOpenChange(next);
-			}}
-		>
-			<DialogContent className="sm:max-w-md">
-				<DialogHeader>
-					<DialogTitle>Add students to this session</DialogTitle>
-					<DialogDescription>They are added to this session only, not to the group.</DialogDescription>
-				</DialogHeader>
-				<Input
-					placeholder="Search by name or code"
-					value={q}
-					onChange={(e) => setQ(e.target.value)}
-					aria-label="Search students"
-				/>
-				<ul className="max-h-72 divide-y overflow-y-auto rounded-md border">
-					{results.isPending ? (
-						<li className="text-muted-foreground px-3 py-4 text-center text-sm">Loading</li>
-					) : null}
-					{!results.isPending && options.length === 0 ? (
-						<li className="text-muted-foreground px-3 py-4 text-center text-sm">No students found.</li>
-					) : null}
-					{options.map((s) => (
-						<li key={s.id}>
-							<label className="hover:bg-muted flex cursor-pointer items-center gap-3 px-3 py-2">
-								<input
-									type="checkbox"
-									className="size-4 accent-[var(--primary)]"
-									checked={selected.includes(s.id)}
-									onChange={(e) =>
-										setSelected((all) =>
-											e.target.checked ? [...all, s.id] : all.filter((id) => id !== s.id),
-										)
-									}
-								/>
-								<span className="flex-1 text-sm">{s.name}</span>
-								<span className="text-muted-foreground tabular text-xs">{s.code}</span>
-							</label>
-						</li>
-					))}
-				</ul>
-				<DialogFooter>
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						Cancel
-					</Button>
-					<Button
-						disabled={!selected.length || pending}
-						onClick={async () => {
-							setPending(true);
-							try {
-								await api(`/sessions/${sessionId}/attendees`, {
-									method: "POST",
-									json: { studentIds: selected },
-								});
-								toast.success(`${selected.length} added`);
-								setSelected([]);
-								onOpenChange(false);
-								router.refresh();
-							} catch (caught) {
-								toast.error(errorMessage(caught));
-							} finally {
-								setPending(false);
-							}
-						}}
-					>
-						{pending ? <Spinner /> : null}
-						Add {selected.length || ""}
-					</Button>
-				</DialogFooter>
 			</DialogContent>
 		</Dialog>
 	);

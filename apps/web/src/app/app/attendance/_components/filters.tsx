@@ -1,5 +1,3 @@
-"use client";
-
 import { DateFilter, SearchFilter, SelectFilter } from "../../_list/controls";
 
 export function AttendanceFilters({ groups }: { groups: { id: string; name: string }[] }) {

@@ -4,7 +4,7 @@ import { Button } from "@attendai/ui/components/button";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Camera } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState, useTransition } from "react";
 
 import { FaceCapture } from "@/components/kiosk/face-capture";
 import { ApiError, api } from "@/lib/api";
@@ -47,7 +47,7 @@ export function FaceEnrol({
 	const router = useRouter();
 	const [local, setLocal] = useState<Local>({ kind: "checking" });
 	const [capture, setCapture] = useState<Capture | null>(null);
-	const [pending, setPending] = useState(false);
+	const [pending, startTransition] = useTransition();
 	const [message, setMessage] = useState<{ tone: "ok" | "error"; text: string } | null>(null);
 
 	useEffect(() => {
@@ -67,39 +67,34 @@ export function FaceEnrol({
 		};
 	}, []);
 
-	const finishSession = useCallback(() => {
+	const finishSession = () => {
 		void lockVision("elevated");
-	}, []);
+	};
 
-	useEffect(() => finishSession, [finishSession]);
+	useEffect(() => () => void lockVision("elevated"), []);
 
-	const run = useCallback(
-		() =>
-			vision<CheckinResult>(`/enrol/${capture?.interactionId}/capture`, {
-				method: "POST",
-				json: {},
-				token: "elevated",
-			}),
-		[capture?.interactionId],
-	);
+	const run = () =>
+		vision<CheckinResult>(`/enrol/${capture?.interactionId}/capture`, {
+			method: "POST",
+			json: {},
+			token: "elevated",
+		});
 
-	async function start(deviceId: string) {
-		setPending(true);
-		setMessage(null);
-		try {
-			const { grant } = await api<{ grant: string }>(`/devices/${deviceId}/elevation`, {
-				method: "POST",
-				json: { scope: "biometric_admin" },
-			});
-			setElevatedToken(await vision<Token>("/elevate/grant", { json: { grant }, token: "none" }));
-			setCapture(await vision<Capture>("/enrol/start", { json: { studentId }, token: "elevated" }));
-		} catch (caught) {
-			finishSession();
-			setMessage({ tone: "error", text: startError(caught) });
-		} finally {
-			setPending(false);
-		}
-	}
+	const start = (deviceId: string) =>
+		startTransition(async () => {
+			setMessage(null);
+			try {
+				const { grant } = await api<{ grant: string }>(`/devices/${deviceId}/elevation`, {
+					method: "POST",
+					json: { scope: "biometric_admin" },
+				});
+				setElevatedToken(await vision<Token>("/elevate/grant", { json: { grant }, token: "none" }));
+				setCapture(await vision<Capture>("/enrol/start", { json: { studentId }, token: "elevated" }));
+			} catch (caught) {
+				finishSession();
+				setMessage({ tone: "error", text: startError(caught) });
+			}
+		});
 
 	if (archived) return null;
 

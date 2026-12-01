@@ -1,5 +1,6 @@
 "use client";
 
+import { passwordField } from "@attendai/shared/inputs";
 import { Badge } from "@attendai/ui/components/badge";
 import { Button } from "@attendai/ui/components/button";
 import { Checkbox } from "@attendai/ui/components/checkbox";
@@ -25,7 +26,7 @@ import { Panel } from "../_components/settings-ui";
 const passwordSchema = z
 	.object({
 		currentPassword: z.string().min(1, "Enter your current password."),
-		newPassword: z.string().min(10, "Use at least 10 characters.").max(128, "Use 128 characters or fewer."),
+		newPassword: passwordField,
 		confirm: z.string(),
 	})
 	.refine((v) => v.newPassword === v.confirm, { message: "The passwords don't match.", path: ["confirm"] })

@@ -22,6 +22,8 @@ import {
 	WifiOff,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
+import { useNow } from "@/components/app/use-now";
 import { BrandMark } from "@/components/brand";
 import { formatTime, formatTimeRange } from "@/lib/format";
 import { getKioskSetting, setKioskSetting } from "@/lib/local-db";
@@ -47,7 +49,7 @@ import { StaffPanel } from "./staff-panel";
 type Screen =
 	| { kind: "ready" }
 	| { kind: "code"; method: "face" | "pin" }
-	| { kind: "pin"; code: string }
+	| { kind: "pin" }
 	// code is null when the student tapped face check-in without a code: the service picks them
 	// out from this session's enrolled students, and asks for the code if it isn't sure.
 	| { kind: "face"; code: string | null; interactionId: string; streamTicket: string }
@@ -59,8 +61,8 @@ const IDLE_MS = 45_000;
 const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export function Kiosk() {
-	const [tokenReady, setTokenReady] = useState(false);
-	const [hasToken, setHasToken] = useState(false);
+	// null until the saved token has been read.
+	const [hasToken, setHasToken] = useState<boolean | null>(null);
 	const health = useQuery({
 		queryKey: ["vision-health"],
 		queryFn: () => vision<Health>("/health", { token: "none" }),
@@ -69,13 +71,10 @@ export function Kiosk() {
 	});
 
 	useEffect(() => {
-		void loadKioskToken().then((token) => {
-			setHasToken(Boolean(token));
-			setTokenReady(true);
-		});
+		void loadKioskToken().then((token) => setHasToken(Boolean(token)));
 	}, []);
 
-	if (health.isPending || !tokenReady)
+	if (health.isPending || hasToken === null)
 		return (
 			<Shell>
 				<Centered>
@@ -219,41 +218,44 @@ function ServiceUnavailable({ onRetry }: { onRetry: () => void }) {
 	);
 }
 
+// The kiosk forms use React Hook Form's own rules rather than zod, which keeps zod out of the kiosk bundle.
+type PairValues = { code: string; name: string; passphrase: string; confirm: string };
+
 function PairDevice({ onPaired }: { onPaired: () => void }) {
-	const [code, setCode] = useState("");
-	const [name, setName] = useState("Front desk laptop");
-	const [passphrase, setPassphrase] = useState("");
-	const [confirm, setConfirm] = useState("");
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const form = useForm<PairValues>({
+		defaultValues: { code: "", name: "Front desk laptop", passphrase: "", confirm: "" },
+	});
+	const pending = form.formState.isSubmitting;
 	return (
 		<form
 			className="w-full max-w-md space-y-5"
-			onSubmit={async (event) => {
-				event.preventDefault();
-				if (passphrase.length < 10) return setError("Use a passphrase of at least 10 characters.");
-				if (passphrase !== confirm) return setError("The passphrases don't match.");
-				setPending(true);
-				setError(null);
-				try {
-					await vision("/pair", {
-						json: { code: code.trim(), deviceName: name.trim(), adminPassphrase: passphrase },
-						token: "none",
-					});
-					onPaired();
-					window.location.reload();
-				} catch (caught) {
-					setError(
-						caught instanceof VisionError && caught.code === "invalid_code"
-							? "That pairing code isn't valid or has expired. Generate a new one in Devices."
-							: caught instanceof VisionError
-								? caught.message
-								: "Pairing failed.",
-					);
-				} finally {
-					setPending(false);
-				}
-			}}
+			onSubmit={form.handleSubmit(
+				async (values) => {
+					setError(null);
+					try {
+						await vision("/pair", {
+							json: {
+								code: values.code.trim(),
+								deviceName: values.name.trim(),
+								adminPassphrase: values.passphrase,
+							},
+							token: "none",
+						});
+						onPaired();
+						window.location.reload();
+					} catch (caught) {
+						setError(
+							caught instanceof VisionError && caught.code === "invalid_code"
+								? "That pairing code isn't valid or has expired. Generate a new one in Devices."
+								: caught instanceof VisionError
+									? caught.message
+									: "Pairing failed.",
+						);
+					}
+				},
+				(errors) => setError(errors.passphrase?.message ?? errors.confirm?.message ?? null),
+			)}
 		>
 			<div className="space-y-1.5">
 				<h1 className="text-2xl font-semibold tracking-[-0.02em]">Pair this device</h1>
@@ -272,25 +274,25 @@ function PairDevice({ onPaired }: { onPaired: () => void }) {
 			) : null}
 			<div className="space-y-1.5">
 				<Label htmlFor="pair-code">Pairing code</Label>
-				<Input
-					id="pair-code"
-					value={code}
-					onChange={(e) => setCode(e.target.value.toUpperCase())}
-					placeholder="ABCD-1234"
-					autoComplete="off"
-					className="h-12 text-lg tracking-[0.12em]"
-					required
+				<Controller
+					control={form.control}
+					name="code"
+					render={({ field }) => (
+						<Input
+							id="pair-code"
+							{...field}
+							onChange={(e) => field.onChange(e.target.value.toUpperCase())}
+							placeholder="ABCD-1234"
+							autoComplete="off"
+							className="h-12 text-lg tracking-[0.12em]"
+							required
+						/>
+					)}
 				/>
 			</div>
 			<div className="space-y-1.5">
 				<Label htmlFor="pair-name">Device name</Label>
-				<Input
-					id="pair-name"
-					value={name}
-					onChange={(e) => setName(e.target.value)}
-					className="h-11"
-					required
-				/>
+				<Input id="pair-name" className="h-11" required {...form.register("name")} />
 			</div>
 			<div className="grid gap-4 sm:grid-cols-2">
 				<div className="space-y-1.5">
@@ -298,11 +300,12 @@ function PairDevice({ onPaired }: { onPaired: () => void }) {
 					<Input
 						id="pair-pass"
 						type="password"
-						value={passphrase}
-						onChange={(e) => setPassphrase(e.target.value)}
 						className="h-11"
 						autoComplete="new-password"
 						required
+						{...form.register("passphrase", {
+							minLength: { value: 10, message: "Use a passphrase of at least 10 characters." },
+						})}
 					/>
 				</div>
 				<div className="space-y-1.5">
@@ -310,11 +313,12 @@ function PairDevice({ onPaired }: { onPaired: () => void }) {
 					<Input
 						id="pair-confirm"
 						type="password"
-						value={confirm}
-						onChange={(e) => setConfirm(e.target.value)}
 						className="h-11"
 						autoComplete="new-password"
 						required
+						{...form.register("confirm", {
+							validate: (value, all) => value === all.passphrase || "The passphrases don't match.",
+						})}
 					/>
 				</div>
 			</div>
@@ -331,33 +335,30 @@ function PairDevice({ onPaired }: { onPaired: () => void }) {
 }
 
 function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revokedMode: boolean) => void }) {
-	const [passphrase, setPassphrase] = useState("");
 	const [recoveryMode, setRecoveryMode] = useState(false);
-	const [code, setCode] = useState("");
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [done, setDone] = useState<string | null>(null);
+	const unlockForm = useForm({ defaultValues: { passphrase: "" } });
+	const recoveryForm = useForm({ defaultValues: { code: "" } });
+	const code = useWatch({ control: recoveryForm.control, name: "code" });
 
 	if (recoveryMode) {
+		const pending = recoveryForm.formState.isSubmitting;
 		return (
 			<form
 				className="w-full max-w-md space-y-5"
-				onSubmit={async (event) => {
-					event.preventDefault();
-					setPending(true);
+				onSubmit={recoveryForm.handleSubmit(async (values) => {
 					setError(null);
 					try {
 						const result = await vision<{ uploaded: number }>("/recovery", {
-							json: { recoveryCode: code.trim() },
+							json: { recoveryCode: values.code.trim() },
 							token: "elevated",
 						});
 						setDone(`${result.uploaded} check-ins were sent for review. You can close this page.`);
 					} catch (caught) {
 						setError(caught instanceof VisionError ? caught.message : "Recovery failed.");
-					} finally {
-						setPending(false);
 					}
-				}}
+				})}
 			>
 				<h1 className="text-2xl font-semibold tracking-[-0.02em]">Recover held check-ins</h1>
 				<p className="text-muted-foreground text-sm">
@@ -374,12 +375,18 @@ function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revoke
 						{error}
 					</p>
 				) : null}
-				<Input
-					value={code}
-					onChange={(e) => setCode(e.target.value.toUpperCase())}
-					placeholder="Recovery code"
-					className="h-12 text-lg tracking-[0.1em]"
-					aria-label="Recovery code"
+				<Controller
+					control={recoveryForm.control}
+					name="code"
+					render={({ field }) => (
+						<Input
+							{...field}
+							onChange={(e) => field.onChange(e.target.value.toUpperCase())}
+							placeholder="Recovery code"
+							className="h-12 text-lg tracking-[0.1em]"
+							aria-label="Recovery code"
+						/>
+					)}
 				/>
 				<Button type="submit" size="xl" className="w-full" disabled={pending || !code}>
 					{pending ? <Spinner /> : null}
@@ -389,18 +396,17 @@ function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revoke
 		);
 	}
 
+	const pending = unlockForm.formState.isSubmitting;
 	return (
 		<form
 			className="w-full max-w-md space-y-5"
-			onSubmit={async (event) => {
-				event.preventDefault();
-				setPending(true);
+			onSubmit={unlockForm.handleSubmit(async (values) => {
 				setError(null);
 				try {
 					const token = await vision<{ token: string; scopes: string[]; expiresAt: string }>(
 						"/kiosk/unlock",
 						{
-							json: { adminPassphrase: passphrase },
+							json: { adminPassphrase: values.passphrase },
 							token: "none",
 						},
 					);
@@ -421,10 +427,9 @@ function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revoke
 								: "Unlock failed.",
 					);
 				} finally {
-					setPending(false);
-					setPassphrase("");
+					unlockForm.reset();
 				}
-			}}
+			})}
 		>
 			{revoked ? (
 				<div className="border-absent/30 bg-absent-soft flex gap-3 rounded-md border p-3 text-sm">
@@ -455,12 +460,11 @@ function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revoke
 				<Input
 					id="unlock-pass"
 					type="password"
-					value={passphrase}
-					onChange={(e) => setPassphrase(e.target.value)}
 					className="h-12"
 					autoComplete="current-password"
 					autoFocus
 					required
+					{...unlockForm.register("passphrase")}
 				/>
 			</div>
 			<Button type="submit" size="xl" className="w-full" disabled={pending}>
@@ -471,13 +475,18 @@ function Unlock({ revoked, onUnlocked }: { revoked: boolean; onUnlocked: (revoke
 	);
 }
 
+function checkinMessage(err: VisionError | null) {
+	return err?.code === "no_active_session"
+		? "There's no session open for check-in right now."
+		: (err?.message ?? "Something went wrong.");
+}
+
 function KioskReady({ onLocked }: { onLocked: () => void }) {
 	const queryClient = useQueryClient();
 	const [screen, setScreen] = useState<Screen>({ kind: "ready" });
 	const [code, setCode] = useState("");
 	const [pin, setPin] = useState("");
 	const [error, setError] = useState<string | null>(null);
-	const idleTimer = useRef<number>(0);
 	// A double tap would otherwise start a second camera check or spend a second PIN attempt.
 	const identifying = useRef(false);
 	const startingFace = useRef(false);
@@ -509,13 +518,11 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	}, []);
 
 	useEffect(() => {
-		window.clearTimeout(idleTimer.current);
-		if (screen.kind === "result") {
-			idleTimer.current = window.setTimeout(reset, RESULT_MS);
-		} else if (screen.kind === "code" || screen.kind === "pin") {
-			idleTimer.current = window.setTimeout(reset, IDLE_MS);
-		}
-		return () => window.clearTimeout(idleTimer.current);
+		const ms =
+			screen.kind === "result" ? RESULT_MS : screen.kind === "code" || screen.kind === "pin" ? IDLE_MS : 0;
+		if (!ms) return;
+		const timer = window.setTimeout(reset, ms);
+		return () => window.clearTimeout(timer);
 	}, [screen, reset]);
 
 	const finish = useCallback(
@@ -573,9 +580,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 			setError(
 				err?.code === "identify_unavailable" || err?.code === "face_unavailable"
 					? "Enter your student code to check in."
-					: err?.code === "no_active_session"
-						? "There's no session open for check-in right now."
-						: (err?.message ?? "Something went wrong."),
+					: checkinMessage(err),
 			);
 		} finally {
 			identifying.current = false;
@@ -585,7 +590,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 	async function submitCode(method: "face" | "pin") {
 		setError(null);
 		if (method === "pin") {
-			setScreen({ kind: "pin", code });
+			setScreen({ kind: "pin" });
 			return;
 		}
 		if (startingFace.current) return;
@@ -602,9 +607,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 					? "Face check-in isn't set up for you on this device. Use your PIN, or ask a member of staff to enrol you here."
 					: err?.code === "camera_unavailable" || err?.code === "camera_busy"
 						? "The camera isn't available right now. Use your PIN or ask your tutor."
-						: err?.code === "no_active_session"
-							? "There's no session open for check-in right now."
-							: (err?.message ?? "Something went wrong."),
+						: checkinMessage(err),
 			);
 		} finally {
 			startingFace.current = false;
@@ -746,7 +749,7 @@ function KioskReady({ onLocked }: { onLocked: () => void }) {
 								onClick={() =>
 									screen.code === null
 										? setScreen({ kind: "code", method: "pin" })
-										: setScreen({ kind: "pin", code: screen.code })
+										: setScreen({ kind: "pin" })
 								}
 							>
 								<Keyboard />
@@ -833,14 +836,8 @@ function Protected({ children }: { children: React.ReactNode }) {
 }
 
 function Clock({ timezone }: { timezone: string }) {
-	const [now, setNow] = useState<Date | null>(null);
-	useEffect(() => {
-		setNow(new Date());
-		const timer = window.setInterval(() => setNow(new Date()), 15_000);
-		return () => window.clearInterval(timer);
-	}, []);
-	if (!now) return null;
-	return <p className="tabular text-xl font-semibold">{formatTime(now, timezone)}</p>;
+	const now = useNow(15_000);
+	return <p className="tabular text-xl font-semibold">{formatTime(new Date(now), timezone)}</p>;
 }
 
 function StatusBar({ status }: { status: KioskStatus | null }) {

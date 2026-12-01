@@ -1,7 +1,7 @@
+import { GROUP_COLOURS, type GroupColour } from "@attendai/shared/branding";
 import { cn } from "@attendai/ui/lib/utils";
 
-export const GROUP_COLOURS = ["moss", "clay", "ink", "ochre", "plum", "slate"] as const;
-export type GroupColour = (typeof GROUP_COLOURS)[number];
+export { GROUP_COLOURS, type GroupColour };
 
 export const GROUP_COLOUR_LABELS: Record<GroupColour, string> = {
 	moss: "Moss",

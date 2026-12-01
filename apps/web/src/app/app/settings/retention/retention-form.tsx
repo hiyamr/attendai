@@ -2,9 +2,12 @@
 
 import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FieldShell } from "@/components/app/form-controls";
@@ -22,32 +25,39 @@ const LIMITS = {
 	auditRetentionDays: { min: 90, max: 3650 },
 } as const;
 
-function problem(key: keyof Values, raw: string): string | undefined {
-	const { min, max } = LIMITS[key];
-	const value = Number(raw);
-	if (raw.trim() === "" || !Number.isInteger(value) || value < min || value > max) {
-		return `Enter a whole number of days from ${min} to ${max.toLocaleString("en-GB")}.`;
-	}
-	return undefined;
-}
+const days = ({ min, max }: { min: number; max: number }) =>
+	z
+		.string()
+		.refine(
+			(raw) => raw.trim() !== "" && Number.isInteger(Number(raw)) && Number(raw) >= min && Number(raw) <= max,
+			{
+				message: `Enter a whole number of days from ${min} to ${max.toLocaleString("en-GB")}.`,
+			},
+		);
+const schema = z.object({
+	eventRetentionDays: days(LIMITS.eventRetentionDays),
+	auditRetentionDays: days(LIMITS.auditRetentionDays),
+});
+type Raw = z.infer<typeof schema>;
+const toRaw = (v: Values): Raw => ({
+	eventRetentionDays: String(v.eventRetentionDays),
+	auditRetentionDays: String(v.auditRetentionDays),
+});
 
 export function RetentionForm({ initial, canEdit }: { initial: Values; canEdit: boolean }) {
 	const router = useRouter();
 	const id = useId();
 	const [saved, setSaved] = useState(initial);
-	const [raw, setRaw] = useState({
-		eventRetentionDays: String(initial.eventRetentionDays),
-		auditRetentionDays: String(initial.auditRetentionDays),
-	});
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [runOpen, setRunOpen] = useState(false);
 	const [summary, setSummary] = useState<Summary | null>(null);
-
-	const errors = {
-		eventRetentionDays: problem("eventRetentionDays", raw.eventRetentionDays),
-		auditRetentionDays: problem("auditRetentionDays", raw.auditRetentionDays),
-	};
+	const form = useForm<Raw>({
+		resolver: zodResolver(schema),
+		mode: "onChange",
+		defaultValues: toRaw(initial),
+	});
+	const raw = useWatch({ control: form.control }) as Raw;
+	const { errors, isSubmitting: pending } = form.formState;
 	const invalid = Boolean(errors.eventRetentionDays || errors.auditRetentionDays);
 	const changed = (Object.keys(raw) as (keyof Values)[]).filter((key) => Number(raw[key]) !== saved[key]);
 	const dirty = changed.length > 0;
@@ -57,10 +67,8 @@ export function RetentionForm({ initial, canEdit }: { initial: Values; canEdit: 
 			<form
 				id={`${id}-form`}
 				noValidate
-				onSubmit={async (e) => {
-					e.preventDefault();
-					if (!dirty || invalid) return;
-					setPending(true);
+				onSubmit={form.handleSubmit(async () => {
+					if (!dirty) return;
 					setError(null);
 					try {
 						const next = {
@@ -72,14 +80,13 @@ export function RetentionForm({ initial, canEdit }: { initial: Values; canEdit: 
 							json: Object.fromEntries(changed.map((key) => [key, next[key]])),
 						});
 						setSaved(next);
+						form.reset(toRaw(next));
 						toast.success("Retention periods saved");
 						router.refresh();
 					} catch (caught) {
 						setError(errorMessage(caught));
-					} finally {
-						setPending(false);
 					}
-				}}
+				})}
 			>
 				<Panel
 					title="Retention periods"
@@ -90,12 +97,7 @@ export function RetentionForm({ initial, canEdit }: { initial: Values; canEdit: 
 								dirty={dirty}
 								pending={pending}
 								disabled={invalid}
-								onDiscard={() =>
-									setRaw({
-										eventRetentionDays: String(saved.eventRetentionDays),
-										auditRetentionDays: String(saved.auditRetentionDays),
-									})
-								}
+								onDiscard={() => form.reset(toRaw(saved))}
 								form={`${id}-form`}
 							/>
 						) : undefined
@@ -105,27 +107,25 @@ export function RetentionForm({ initial, canEdit }: { initial: Values; canEdit: 
 						<FieldShell
 							label="Device check-in events"
 							htmlFor={`${id}-events`}
-							error={errors.eventRetentionDays}
+							error={errors.eventRetentionDays?.message}
 							hint="The raw messages devices send for each check-in. Ones still waiting for review are never removed. 30 to 3,650 days."
 						>
 							<DaysInput
 								id={`${id}-events`}
-								value={raw.eventRetentionDays}
 								invalid={Boolean(errors.eventRetentionDays)}
-								onChange={(value) => setRaw((r) => ({ ...r, eventRetentionDays: value }))}
+								{...form.register("eventRetentionDays")}
 							/>
 						</FieldShell>
 						<FieldShell
 							label="Audit log"
 							htmlFor={`${id}-audit`}
-							error={errors.auditRetentionDays}
+							error={errors.auditRetentionDays?.message}
 							hint="Who changed what, and when. 90 to 3,650 days."
 						>
 							<DaysInput
 								id={`${id}-audit`}
-								value={raw.auditRetentionDays}
 								invalid={Boolean(errors.auditRetentionDays)}
-								onChange={(value) => setRaw((r) => ({ ...r, auditRetentionDays: value }))}
+								{...form.register("auditRetentionDays")}
 							/>
 						</FieldShell>
 					</fieldset>
@@ -185,28 +185,16 @@ export function RetentionForm({ initial, canEdit }: { initial: Values; canEdit: 
 	);
 }
 
-function DaysInput({
-	id,
-	value,
-	invalid,
-	onChange,
-}: {
-	id: string;
-	value: string;
-	invalid: boolean;
-	onChange: (value: string) => void;
-}) {
+function DaysInput({ invalid, ...props }: React.ComponentProps<"input"> & { invalid: boolean }) {
 	return (
 		<div className="flex items-center gap-2">
 			<Input
-				id={id}
 				type="number"
 				inputMode="numeric"
 				min={1}
-				value={value}
-				onChange={(e) => onChange(e.target.value)}
 				aria-invalid={invalid || undefined}
 				className="tabular w-28"
+				{...props}
 			/>
 			<span className="text-muted-foreground text-sm">days</span>
 		</div>

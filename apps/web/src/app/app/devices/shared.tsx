@@ -3,7 +3,6 @@
 import { Checkbox } from "@attendai/ui/components/checkbox";
 import { Label } from "@attendai/ui/components/label";
 import { cn } from "@attendai/ui/lib/utils";
-import { useEffect, useState } from "react";
 
 import { GroupSwatch } from "@/components/app/group";
 import type { listDevices } from "@/server/services/devices";
@@ -11,18 +10,6 @@ import type { groupOptions } from "@/server/services/groups";
 
 export type DeviceRow = Awaited<ReturnType<typeof listDevices>>[number];
 export type GroupOption = Awaited<ReturnType<typeof groupOptions>>[number];
-
-/** Ticks once a second while `active`, for countdowns. */
-export function useNow(active: boolean) {
-	const [now, setNow] = useState(() => Date.now());
-	useEffect(() => {
-		if (!active) return;
-		setNow(Date.now());
-		const timer = window.setInterval(() => setNow(Date.now()), 1000);
-		return () => window.clearInterval(timer);
-	}, [active]);
-	return now;
-}
 
 export function formatCountdown(ms: number) {
 	const total = Math.max(0, Math.ceil(ms / 1000));

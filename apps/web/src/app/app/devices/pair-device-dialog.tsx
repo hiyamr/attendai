@@ -11,13 +11,17 @@ import {
 } from "@attendai/ui/components/dialog";
 import { Input } from "@attendai/ui/components/input";
 import { Spinner } from "@attendai/ui/components/spinner";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { CheckCircle2, Copy } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { AutoRefresh } from "@/components/app/auto-refresh";
 import { FieldShell } from "@/components/app/form-controls";
+import { useNow } from "@/components/app/use-now";
 import { FormAlert } from "@/components/auth/form-bits";
 import { api, errorMessage } from "@/lib/api";
 
@@ -28,8 +32,10 @@ import {
 	GroupChecklist,
 	type GroupOption,
 	StepList,
-	useNow,
 } from "./shared";
+
+const schema = z.object({ name: z.string().trim().max(80), groupIds: z.array(z.string()) });
+type Values = z.infer<typeof schema>;
 
 type Issued = { code: string; expiresAt: string; knownIds: string[] };
 
@@ -45,46 +51,46 @@ export function PairDeviceDialog({
 	devices: DeviceRow[];
 }) {
 	const nameId = useId();
-	const [name, setName] = useState("");
-	const [groupIds, setGroupIds] = useState<string[]>(() => groups.map((g) => g.id));
 	const [issued, setIssued] = useState<Issued | null>(null);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const now = useNow(open && issued !== null);
+	const form = useForm<Values>({
+		resolver: zodResolver(schema),
+		defaultValues: { name: "", groupIds: groups.map((g) => g.id) },
+	});
+	const groupIds = useWatch({ control: form.control, name: "groupIds" });
+	const pending = form.formState.isSubmitting;
+	const now = useNow(open && issued !== null ? 1000 : null);
 
 	const paired = issued ? devices.find((d) => !issued.knownIds.includes(d.id)) : undefined;
 	const remaining = issued ? new Date(issued.expiresAt).getTime() - now : 0;
 	const expired = issued !== null && remaining <= 0;
 	const noGroups = groups.length > 0 && groupIds.length === 0;
 
-	useEffect(() => {
-		if (!open) {
-			setName("");
-			setGroupIds(groups.map((g) => g.id));
+	function changeOpen(next: boolean) {
+		if (!next) {
+			form.reset({ name: "", groupIds: groups.map((g) => g.id) });
 			setIssued(null);
 			setError(null);
 		}
-	}, [open, groups]);
+		onOpenChange(next);
+	}
 
-	async function generate() {
+	const generate = form.handleSubmit(async (values) => {
 		if (noGroups) return;
-		setPending(true);
 		setError(null);
 		try {
 			const result = await api<{ code: string; expiresAt: string }>("/devices/pairing-codes", {
 				method: "POST",
-				json: { deviceName: name.trim() || undefined, groupIds },
+				json: { deviceName: values.name || undefined, groupIds: values.groupIds },
 			});
 			setIssued({ ...result, knownIds: devices.map((d) => d.id) });
 		} catch (caught) {
 			setError(errorMessage(caught));
-		} finally {
-			setPending(false);
 		}
-	}
+	});
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
+		<Dialog open={open} onOpenChange={changeOpen}>
 			<DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
 				<AutoRefresh intervalMs={5000} enabled={open && issued !== null && !expired && !paired} />
 				<DialogHeader>
@@ -181,28 +187,21 @@ export function PairDeviceDialog({
 						) : null}
 					</div>
 				) : (
-					<form
-						id={`${nameId}-form`}
-						className="space-y-4"
-						onSubmit={(e) => {
-							e.preventDefault();
-							void generate();
-						}}
-					>
+					<form id={`${nameId}-form`} className="space-y-4" onSubmit={generate}>
 						<FieldShell
 							label="Device name (optional)"
 							htmlFor={nameId}
 							hint="You can name it on the device instead, for example Front desk laptop."
 						>
-							<Input
-								id={nameId}
-								value={name}
-								maxLength={80}
-								onChange={(e) => setName(e.target.value)}
-								autoComplete="off"
-							/>
+							<Input id={nameId} maxLength={80} autoComplete="off" {...form.register("name")} />
 						</FieldShell>
-						<GroupChecklist groups={groups} value={groupIds} onChange={setGroupIds} />
+						<Controller
+							control={form.control}
+							name="groupIds"
+							render={({ field }) => (
+								<GroupChecklist groups={groups} value={field.value} onChange={field.onChange} />
+							)}
+						/>
 						{noGroups ? (
 							<p role="alert" className="text-destructive text-sm">
 								Choose at least one group.
@@ -215,10 +214,10 @@ export function PairDeviceDialog({
 
 				<DialogFooter>
 					{issued ? (
-						<Button onClick={() => onOpenChange(false)}>{paired ? "Done" : "Close"}</Button>
+						<Button onClick={() => changeOpen(false)}>{paired ? "Done" : "Close"}</Button>
 					) : (
 						<>
-							<Button variant="outline" onClick={() => onOpenChange(false)}>
+							<Button variant="outline" onClick={() => changeOpen(false)}>
 								Cancel
 							</Button>
 							<Button type="submit" form={`${nameId}-form`} disabled={pending || noGroups}>

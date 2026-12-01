@@ -1,5 +1,6 @@
 "use client";
 
+import { groupFields } from "@attendai/shared/inputs";
 import { ROLE_LABELS, type Role } from "@attendai/shared/permissions";
 import { Button } from "@attendai/ui/components/button";
 import { Checkbox } from "@attendai/ui/components/checkbox";
@@ -49,10 +50,7 @@ const optionalMinutes = (min: number, max: number) =>
 		});
 
 const schema = z.object({
-	name: z.string().trim().min(1, "Give the group a name.").max(80, "Use 80 characters or fewer."),
-	description: z.string().trim().max(500, "Keep it under 500 characters."),
-	colour: z.enum(GROUP_COLOURS),
-	tutorMemberIds: z.array(z.string()),
+	...groupFields,
 	late: optionalMinutes(0, 120),
 	opens: optionalMinutes(0, 240),
 	closes: optionalMinutes(5, 480),

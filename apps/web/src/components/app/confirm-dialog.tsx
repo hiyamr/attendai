@@ -13,7 +13,7 @@ import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
 import { Label } from "@attendai/ui/components/label";
 import { Spinner } from "@attendai/ui/components/spinner";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
 
 import { errorMessage } from "@/lib/api";
 
@@ -42,7 +42,7 @@ export function ConfirmDialog({
 	children?: React.ReactNode;
 }) {
 	const [typed, setTyped] = useState("");
-	const [pending, setPending] = useState(false);
+	const [pending, startTransition] = useTransition();
 	const [error, setError] = useState<string | null>(null);
 	const inputId = useId();
 	const blocked = Boolean(confirmDisabled) || (typeToConfirm !== undefined && typed.trim() !== typeToConfirm);
@@ -82,19 +82,18 @@ export function ConfirmDialog({
 					<Button
 						variant={destructive ? "destructive" : "default"}
 						disabled={blocked || pending}
-						onClick={async () => {
-							setPending(true);
-							setError(null);
-							try {
-								await onConfirm();
-								onOpenChange(false);
-								setTyped("");
-							} catch (caught) {
-								setError(errorMessage(caught));
-							} finally {
-								setPending(false);
-							}
-						}}
+						onClick={() =>
+							startTransition(async () => {
+								setError(null);
+								try {
+									await onConfirm();
+									onOpenChange(false);
+									setTyped("");
+								} catch (caught) {
+									setError(errorMessage(caught));
+								}
+							})
+						}
 					>
 						{pending ? <Spinner /> : null}
 						{confirmLabel}

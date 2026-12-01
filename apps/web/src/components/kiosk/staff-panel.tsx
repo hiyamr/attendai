@@ -6,6 +6,7 @@ import { Label } from "@attendai/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native-select";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { cn } from "@attendai/ui/lib/utils";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
 	Camera,
 	Check,
@@ -17,7 +18,8 @@ import {
 	UserRoundCheck,
 	X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import {
@@ -188,10 +190,11 @@ export function StaffPanel({ onClose }: { onClose: () => void }) {
 }
 
 function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (token: Token) => void }) {
-	const [staffCode, setStaffCode] = useState("");
-	const [passphrase, setPassphrase] = useState("");
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// No zod here: it would add about 30 KB to the kiosk for two plain text fields.
+	const form = useForm({ defaultValues: { staffCode: "", passphrase: "" } });
+	const [staffCode, passphrase] = useWatch({ control: form.control, name: ["staffCode", "passphrase"] });
+	const pending = form.formState.isSubmitting;
 	const idleTimer = useRef(0);
 
 	// Go back to the check-in screen if nobody types for a while. Any keystroke restarts the wait.
@@ -207,14 +210,12 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 	return (
 		<form
 			className="w-full max-w-md space-y-5"
-			onSubmit={async (event) => {
-				event.preventDefault();
-				setPending(true);
+			onSubmit={form.handleSubmit(async (values) => {
 				setError(null);
 				try {
 					onToken(
 						await vision<Token>("/elevate", {
-							json: { staffCode: staffCode.trim(), passphrase },
+							json: { staffCode: values.staffCode.trim(), passphrase: values.passphrase },
 							token: "kiosk",
 						}),
 					);
@@ -227,11 +228,10 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 								: "That didn't work. Try again.",
 					);
 				} finally {
-					setPending(false);
-					setPassphrase("");
+					form.setValue("passphrase", "");
 					restartIdle();
 				}
-			}}
+			})}
 		>
 			<div className="space-y-1.5">
 				<h2 className="text-2xl font-semibold tracking-[-0.02em]">Staff only</h2>
@@ -247,20 +247,26 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 			) : null}
 			<div className="space-y-1.5">
 				<Label htmlFor="staff-code">Staff ID</Label>
-				<Input
-					id="staff-code"
-					value={staffCode}
-					onChange={(e) => {
-						setStaffCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
-						setError(null);
-						restartIdle();
-					}}
-					className="tabular h-12 font-mono text-lg tracking-[0.08em]"
-					autoComplete="off"
-					autoCapitalize="characters"
-					inputMode="text"
-					maxLength={12}
-					required
+				<Controller
+					control={form.control}
+					name="staffCode"
+					render={({ field }) => (
+						<Input
+							id="staff-code"
+							{...field}
+							onChange={(e) => {
+								field.onChange(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""));
+								setError(null);
+								restartIdle();
+							}}
+							className="tabular h-12 font-mono text-lg tracking-[0.08em]"
+							autoComplete="off"
+							autoCapitalize="characters"
+							inputMode="text"
+							maxLength={12}
+							required
+						/>
+					)}
 				/>
 			</div>
 			<div className="space-y-1.5">
@@ -268,14 +274,10 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 				<Input
 					id="staff-pass"
 					type="password"
-					value={passphrase}
-					onChange={(e) => {
-						setPassphrase(e.target.value);
-						restartIdle();
-					}}
 					className="h-12"
 					autoComplete="off"
 					required
+					{...form.register("passphrase", { onChange: restartIdle })}
 				/>
 			</div>
 			<div className="flex flex-wrap gap-3">
@@ -296,27 +298,26 @@ function StaffUnlock({ onCancel, onToken }: { onCancel: () => void; onToken: (to
 	);
 }
 
+// Fetch on every open and every search as before, and keep no student names once the panel closes.
+const KIOSK_QUERY = { staleTime: 0, gcTime: 0, retry: false, refetchOnWindowFocus: false } as const;
+
 function useRoster(q: string, purpose: "checkin" | "enrolment") {
-	const [students, setStudents] = useState<RosterStudent[] | null>(null);
-	const [error, setError] = useState<string | null>(null);
-	const load = useCallback(async () => {
-		try {
-			const result = await vision<{ students: RosterStudent[] }>(
-				`/students?purpose=${purpose}&q=${encodeURIComponent(q)}`,
-				{
-					token: "elevated",
-				},
-			);
-			setStudents(result.students);
-			setError(null);
-		} catch (caught) {
-			setError(caught instanceof VisionError ? caught.message : "Could not load students.");
-		}
-	}, [q, purpose]);
-	useEffect(() => {
-		void load();
-	}, [load]);
-	return { students, error, reload: load };
+	const roster = useQuery({
+		...KIOSK_QUERY,
+		queryKey: ["kiosk-roster", purpose, q],
+		queryFn: () =>
+			vision<{ students: RosterStudent[] }>(`/students?purpose=${purpose}&q=${encodeURIComponent(q)}`, {
+				token: "elevated",
+			}),
+		// Keep showing the last list while the next search loads.
+		placeholderData: keepPreviousData,
+	});
+	const error = roster.error
+		? roster.error instanceof VisionError
+			? roster.error.message
+			: "Could not load students."
+		: null;
+	return { students: roster.data?.students ?? null, error, reload: () => roster.refetch() };
 }
 
 function ManualCheckin() {
@@ -536,35 +537,37 @@ type LocalEvent = {
 type SharingInfo = { enabled: boolean; shared: number; pending: number; fingerprint: string };
 
 function DeviceTools() {
-	const [cameras, setCameras] = useState<{ cameras: CameraOption[]; selected: number | null } | null>(null);
-	const [sharing, setSharing] = useState<SharingInfo | null>(null);
-	const [events, setEvents] = useState<LocalEvent[] | null>(null);
 	const [message, setMessage] = useState<string | null>(null);
-	const [syncing, setSyncing] = useState(false);
-
-	const load = useCallback(async () => {
-		try {
-			const [cams, local, share] = await Promise.all([
+	const [syncing, startSync] = useTransition();
+	const details = useQuery({
+		...KIOSK_QUERY,
+		queryKey: ["kiosk-device-tools"],
+		queryFn: async () => {
+			const [cameras, local, sharing] = await Promise.all([
 				vision<{ cameras: CameraOption[]; selected: number | null }>("/cameras", { token: "elevated" }),
 				vision<{ events: LocalEvent[] }>("/events/local", { token: "elevated" }),
 				vision<SharingInfo>("/sharing", { token: "elevated" }).catch(() => null),
 			]);
-			setCameras(cams);
-			setEvents(local.events);
-			setSharing(share);
-		} catch (caught) {
-			setMessage(caught instanceof VisionError ? caught.message : "Couldn't load device details.");
-		}
-	}, []);
-	useEffect(() => {
-		void load();
-	}, [load]);
+			return { cameras, events: local.events, sharing };
+		},
+	});
+	const cameras = details.data?.cameras ?? null;
+	const events = details.data?.events ?? null;
+	const sharing = details.data?.sharing ?? null;
+	const load = () => details.refetch();
+	const shown =
+		message ??
+		(details.error
+			? details.error instanceof VisionError
+				? details.error.message
+				: "Couldn't load device details."
+			: null);
 
 	return (
 		<div className="space-y-6">
-			{message ? (
+			{shown ? (
 				<p className="text-sm" aria-live="polite">
-					{message}
+					{shown}
 				</p>
 			) : null}
 			<section className="space-y-2">
@@ -624,25 +627,24 @@ function DeviceTools() {
 					<Button
 						variant="outline"
 						disabled={syncing}
-						onClick={async () => {
-							setSyncing(true);
-							try {
-								const result = await vision<{ pushed: number; pulled: boolean; error: string | null }>(
-									"/sync",
-									{ method: "POST", json: {}, token: "elevated" },
-								);
-								setMessage(
-									result.error
-										? `Sync didn't finish: ${result.error}`
-										: `Synced. ${result.pushed} check-ins sent.`,
-								);
-								await load();
-							} catch (caught) {
-								setMessage(caught instanceof VisionError ? caught.message : "Sync failed.");
-							} finally {
-								setSyncing(false);
-							}
-						}}
+						onClick={() =>
+							startSync(async () => {
+								try {
+									const result = await vision<{ pushed: number; pulled: boolean; error: string | null }>(
+										"/sync",
+										{ method: "POST", json: {}, token: "elevated" },
+									);
+									setMessage(
+										result.error
+											? `Sync didn't finish: ${result.error}`
+											: `Synced. ${result.pushed} check-ins sent.`,
+									);
+									await load();
+								} catch (caught) {
+									setMessage(caught instanceof VisionError ? caught.message : "Sync failed.");
+								}
+							})
+						}
 					>
 						{syncing ? <Spinner /> : <RefreshCw />}
 						Sync now

@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-
 import { formatTime, formatTimeRange, localDateKey } from "@/lib/format";
 
 import { PlannerBlock } from "./planner-block";
+import { useNow } from "./use-now";
 
 export type PlannerSession = {
 	id: string;
@@ -28,30 +27,21 @@ function minutesIntoDay(value: Date, timezone: string) {
  * Overlapping sessions stack into separate lanes.
  */
 export function TodayPlanner({ sessions, timezone }: { sessions: PlannerSession[]; timezone: string }) {
-	const [now, setNow] = useState(() => new Date());
-	useEffect(() => {
-		const timer = window.setInterval(() => setNow(new Date()), 30_000);
-		return () => window.clearInterval(timer);
-	}, []);
-
+	const now = new Date(useNow(30_000));
 	const todayKey = localDateKey(now, timezone);
-	const today = useMemo(
-		() =>
-			sessions
-				.filter((s) => localDateKey(s.startsAt, timezone) === todayKey)
-				.map((s) => ({
-					...s,
-					start: minutesIntoDay(new Date(s.startsAt), timezone),
-					end: Math.max(
-						minutesIntoDay(new Date(s.startsAt), timezone) + 30,
-						localDateKey(s.endsAt, timezone) === todayKey
-							? minutesIntoDay(new Date(s.endsAt), timezone)
-							: 24 * 60,
-					),
-				}))
-				.sort((a, b) => a.start - b.start),
-		[sessions, timezone, todayKey],
-	);
+	const today = sessions
+		.filter((s) => localDateKey(s.startsAt, timezone) === todayKey)
+		.map((s) => ({
+			...s,
+			start: minutesIntoDay(new Date(s.startsAt), timezone),
+			end: Math.max(
+				minutesIntoDay(new Date(s.startsAt), timezone) + 30,
+				localDateKey(s.endsAt, timezone) === todayKey
+					? minutesIntoDay(new Date(s.endsAt), timezone)
+					: 24 * 60,
+			),
+		}))
+		.sort((a, b) => a.start - b.start);
 
 	const nowMinutes = minutesIntoDay(now, timezone);
 	const firstStart = Math.min(...today.map((s) => s.start));

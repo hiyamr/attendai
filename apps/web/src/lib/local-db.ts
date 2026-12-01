@@ -9,7 +9,7 @@ export type Snapshot<T = unknown> = {
 	expiresAt: number;
 };
 
-export type KioskSetting = { key: string; value: string; updatedAt: number };
+type KioskSetting = { key: string; value: string; updatedAt: number };
 
 class AttendLocalDb extends Dexie {
 	snapshots!: Table<Snapshot, string>;
@@ -26,7 +26,7 @@ class AttendLocalDb extends Dexie {
 
 let instance: AttendLocalDb | null = null;
 
-export function localDb(): AttendLocalDb {
+function localDb(): AttendLocalDb {
 	if (typeof indexedDB === "undefined") throw new Error("IndexedDB is not available");
 	instance ??= new AttendLocalDb();
 	return instance;

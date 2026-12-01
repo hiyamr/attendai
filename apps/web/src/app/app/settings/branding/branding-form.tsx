@@ -19,10 +19,13 @@ import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
 import { cn } from "@attendai/ui/lib/utils";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { ImageUp, RotateCcw, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState } from "react";
+import { type Path, type PathValue, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FormAlert } from "@/components/auth/form-bits";
@@ -32,6 +35,10 @@ import { Panel } from "../_components/settings-ui";
 import { BrandPreview } from "./brand-preview";
 
 const IMAGE_MAX_BYTES = 200 * 1024;
+
+const themeSchema = z.custom<Theme>().superRefine((theme, ctx) => {
+	for (const p of themeProblems(theme)) ctx.addIssue({ code: "custom", path: [p.path], message: p.message });
+});
 
 /** Scales an image down (512px for logos, 256px square for the icon) and re-encodes it as WebP. */
 async function prepareImage(file: File, maxSide: number): Promise<string> {
@@ -63,38 +70,35 @@ export function BrandingForm({
 	allowedProperties: string[];
 }) {
 	const router = useRouter();
-	const [theme, setTheme] = useState<Theme>(initial);
-	const [errors, setErrors] = useState<Record<string, string>>({});
-	const [pending, setPending] = useState(false);
-	const set = <K extends keyof Theme>(key: K, value: Theme[K]) => {
-		setTheme((prev) => ({ ...prev, [key]: value }));
-		setErrors((prev) => ({ ...prev, [key]: "" }));
-	};
+	const [formError, setFormError] = useState<string | null>(null);
+	const form = useForm<Theme>({ resolver: zodResolver(themeSchema), defaultValues: initial });
+	const theme = useWatch({ control: form.control }) as Theme;
+	const { errors, isDirty: dirty, isSubmitting: pending } = form.formState;
+	// Validating on change also clears a server error for the field that was edited.
+	const set = <K extends Path<Theme>>(key: K, value: PathValue<Theme, K>) =>
+		form.setValue(key, value, { shouldDirty: true, shouldValidate: true });
 	const live = Object.fromEntries(themeProblems(theme).map((p) => [p.path, p.message])) as Record<
 		string,
 		string
 	>;
-	const message = (key: keyof Theme) => errors[key] || live[key] || null;
-	const dirty = JSON.stringify(theme) !== JSON.stringify(initial);
+	const message = (key: keyof Theme) => errors[key]?.message || live[key] || null;
 	const [resetOpen, setResetOpen] = useState(false);
 	const hasBranding = Object.values(initial).some((value) => value !== null);
 
-	async function save(event: React.FormEvent) {
-		event.preventDefault();
-		setPending(true);
-		setErrors({});
+	const save = form.handleSubmit(async (values) => {
+		setFormError(null);
 		try {
-			const saved = await api<Theme>("/organisation/branding", { method: "PATCH", json: theme });
-			setTheme(saved);
+			const saved = await api<Theme>("/organisation/branding", { method: "PATCH", json: values });
+			form.reset(saved);
 			toast.success("Branding saved. Kiosks update at their next sync.");
 			router.refresh();
 		} catch (caught) {
 			const fields = caught instanceof ApiError ? caught.fieldErrors() : {};
-			setErrors(Object.keys(fields).length ? fields : { form: errorMessage(caught) });
-		} finally {
-			setPending(false);
+			if (!Object.keys(fields).length) setFormError(errorMessage(caught));
+			for (const [path, text] of Object.entries(fields))
+				form.setError(path as keyof Theme, { message: text });
 		}
-	}
+	});
 
 	return (
 		<form onSubmit={save} noValidate className="grid gap-8">
@@ -102,9 +106,9 @@ export function BrandingForm({
 				<BrandPreview theme={theme} organisationName={organisationName} />
 			</div>
 			<div className="grid min-w-0 items-start gap-6 lg:grid-cols-2">
-				{errors.form ? (
+				{formError ? (
 					<div className="lg:col-span-full">
-						<FormAlert>{errors.form}</FormAlert>
+						<FormAlert>{formError}</FormAlert>
 					</div>
 				) : null}
 
@@ -263,7 +267,7 @@ export function BrandingForm({
 							Save branding
 						</Button>
 						{dirty ? (
-							<Button type="button" variant="ghost" onClick={() => setTheme(initial)}>
+							<Button type="button" variant="ghost" onClick={() => form.reset()}>
 								Undo changes
 							</Button>
 						) : null}
@@ -286,8 +290,8 @@ export function BrandingForm({
 							onConfirm={async () => {
 								const cleared = Object.fromEntries(Object.keys(EMPTY_THEME).map((key) => [key, null]));
 								const saved = await api<Theme>("/organisation/branding", { method: "PATCH", json: cleared });
-								setTheme(saved);
-								setErrors({});
+								form.reset(saved);
+								setFormError(null);
 								toast.success("Branding reset to the default.");
 								router.refresh();
 							}}

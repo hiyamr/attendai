@@ -1,7 +1,6 @@
 "use client";
 
 import { Button } from "@attendai/ui/components/button";
-import { Checkbox } from "@attendai/ui/components/checkbox";
 import {
 	Dialog,
 	DialogContent,
@@ -11,17 +10,19 @@ import {
 	DialogTitle,
 } from "@attendai/ui/components/dialog";
 import { Input } from "@attendai/ui/components/input";
-import { Label } from "@attendai/ui/components/label";
 import { Spinner } from "@attendai/ui/components/spinner";
-import { useQuery } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, CalendarPlus, Search, UserMinus, UserPlus } from "lucide-react";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { Archive, ArchiveRestore, CalendarPlus, UserMinus, UserPlus } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FieldShell, MinutesInput, WeekdayPicker } from "@/components/app/form-controls";
 import { useCan, useOrg } from "@/components/app/org-context";
+import { StudentPickerDialog } from "@/components/app/student-picker-dialog";
 import { FormAlert } from "@/components/auth/form-bits";
 import { api, errorMessage } from "@/lib/api";
 import { localDateKey } from "@/lib/format";
@@ -96,8 +97,6 @@ export function RemoveMemberButton({
 	);
 }
 
-type StudentHit = { id: string; name: string; code: string };
-
 export function AddStudentsDialog({
 	groupId,
 	groupName,
@@ -110,40 +109,8 @@ export function AddStudentsDialog({
 	const router = useRouter();
 	const canWrite = useCan("students.write");
 	const [open, setOpen] = useState(false);
-	const [term, setTerm] = useState("");
-	const [debounced, setDebounced] = useState("");
-	const [selected, setSelected] = useState<Map<string, StudentHit>>(new Map());
-	const [pending, setPending] = useState(false);
-	const [failure, setFailure] = useState<string | null>(null);
-	const searchId = useId();
-	const listId = useId();
-
-	useEffect(() => {
-		const timer = setTimeout(() => setDebounced(term.trim()), 250);
-		return () => clearTimeout(timer);
-	}, [term]);
-
-	const query = useQuery({
-		queryKey: ["students-search", debounced],
-		enabled: open,
-		queryFn: () =>
-			api<{ items: StudentHit[]; total: number }>(
-				`/students?status=active&pageSize=50${debounced ? `&q=${encodeURIComponent(debounced)}` : ""}`,
-			),
-	});
-	const existing = new Set(memberIds);
-	const hits = (query.data?.items ?? []).filter((s) => !existing.has(s.id));
 
 	if (!canWrite) return null;
-
-	function close(next: boolean) {
-		if (!next) {
-			setTerm("");
-			setSelected(new Map());
-			setFailure(null);
-		}
-		setOpen(next);
-	}
 
 	return (
 		<>
@@ -151,160 +118,71 @@ export function AddStudentsDialog({
 				<UserPlus />
 				Add students
 			</Button>
-			<Dialog open={open} onOpenChange={close}>
-				<DialogContent className="sm:max-w-md">
-					<DialogHeader>
-						<DialogTitle>Add students to {groupName}</DialogTitle>
-						<DialogDescription>They will be expected at the group's upcoming sessions.</DialogDescription>
-					</DialogHeader>
-					<div className="relative">
-						<Label htmlFor={searchId} className="sr-only">
-							Search students
-						</Label>
-						<Search
-							className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2"
-							aria-hidden
-						/>
-						<Input
-							id={searchId}
-							type="search"
-							value={term}
-							onChange={(e) => setTerm(e.target.value)}
-							placeholder="Search by name or code"
-							className="pl-8"
-							autoComplete="off"
-						/>
-					</div>
-					<div
-						className="max-h-72 overflow-y-auto rounded-md border"
-						aria-live="polite"
-						aria-busy={query.isFetching}
-					>
-						{query.isPending ? (
-							<p className="text-muted-foreground flex items-center gap-2 px-3 py-6 text-sm">
-								<Spinner />
-								Looking up students
-							</p>
-						) : query.isError ? (
-							<p className="text-destructive px-3 py-6 text-sm">{errorMessage(query.error)}</p>
-						) : hits.length === 0 ? (
-							<p className="text-muted-foreground px-3 py-6 text-sm">
-								{debounced
-									? "No active students match that search, or they are already in the group."
-									: "Everyone active is already in this group."}
-							</p>
-						) : (
-							<fieldset className="divide-y">
-								<legend className="sr-only">Students to add</legend>
-								{hits.map((s) => (
-									<label
-										key={s.id}
-										htmlFor={`${listId}-${s.id}`}
-										className="hover:bg-muted/60 flex min-h-10 cursor-pointer items-center gap-3 px-3 py-2 text-sm"
-									>
-										<Checkbox
-											id={`${listId}-${s.id}`}
-											checked={selected.has(s.id)}
-											onCheckedChange={(next) => {
-												const copy = new Map(selected);
-												if (next) copy.set(s.id, s);
-												else copy.delete(s.id);
-												setSelected(copy);
-											}}
-										/>
-										<span className="min-w-0 flex-1 truncate">{s.name}</span>
-										<span className="text-muted-foreground tabular text-xs">{s.code}</span>
-									</label>
-								))}
-							</fieldset>
-						)}
-					</div>
-					{query.data && query.data.total > query.data.items.length ? (
-						<p className="text-muted-foreground text-xs">
-							Showing the first 50 matches. Search to narrow it down.
-						</p>
-					) : null}
-					{failure ? <FormAlert>{failure}</FormAlert> : null}
-					<DialogFooter>
-						<Button variant="ghost" onClick={() => close(false)} disabled={pending}>
-							Cancel
-						</Button>
-						<Button
-							disabled={selected.size === 0 || pending}
-							onClick={async () => {
-								setPending(true);
-								setFailure(null);
-								try {
-									const result = await api<{ added: number }>(`/groups/${groupId}/members`, {
-										method: "POST",
-										json: { studentIds: [...selected.keys()] },
-									});
-									toast.success(
-										`Added ${result.added} student${result.added === 1 ? "" : "s"} to ${groupName}.`,
-									);
-									close(false);
-									router.refresh();
-								} catch (caught) {
-									setFailure(errorMessage(caught));
-								} finally {
-									setPending(false);
-								}
-							}}
-						>
-							{pending ? <Spinner /> : null}
-							{selected.size
-								? `Add ${selected.size} student${selected.size === 1 ? "" : "s"}`
-								: "Add students"}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+			<StudentPickerDialog
+				open={open}
+				onOpenChange={setOpen}
+				title={`Add students to ${groupName}`}
+				description="They will be expected at the group's upcoming sessions."
+				excludeIds={memberIds}
+				emptyMessage="Everyone active is already in this group."
+				noMatchMessage="No active students match that search, or they are already in the group."
+				onAdd={async (studentIds) => {
+					const result = await api<{ added: number }>(`/groups/${groupId}/members`, {
+						method: "POST",
+						json: { studentIds },
+					});
+					toast.success(`Added ${result.added} student${result.added === 1 ? "" : "s"} to ${groupName}.`);
+					router.refresh();
+				}}
+			/>
 		</>
 	);
 }
+
+const minutes = "Use between 10 and 720 minutes.";
+const scheduleSchema = z
+	.object({
+		title: z.string().trim().max(120),
+		weekdays: z.array(z.number()).min(1, "Choose at least one day."),
+		startTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Choose a start time."),
+		duration: z.number({ error: minutes }).int(minutes).min(10, minutes).max(720, minutes),
+		startDate: z.string().min(1, "Choose the first date."),
+		endDate: z.string(),
+	})
+	.refine((v) => !v.endDate || v.endDate >= v.startDate, {
+		path: ["endDate"],
+		message: "The end date must be after the start date.",
+	});
+type ScheduleValues = z.infer<typeof scheduleSchema>;
 
 export function AddScheduleDialog({ groupId, groupName }: { groupId: string; groupName: string }) {
 	const router = useRouter();
 	const { timezone } = useOrg();
 	const canWrite = useCan("sessions.write");
 	const today = localDateKey(new Date(), timezone);
-	const empty = {
+	const empty: ScheduleValues = {
 		title: "",
-		weekdays: [] as number[],
+		weekdays: [],
 		startTime: "",
 		duration: 60,
 		startDate: today,
 		endDate: "",
 	};
 	const [open, setOpen] = useState(false);
-	const [values, setValues] = useState(empty);
-	const [errors, setErrors] = useState<Partial<Record<keyof typeof empty, string>>>({});
 	const [failure, setFailure] = useState<string | null>(null);
-	const [pending, setPending] = useState(false);
+	const form = useForm<ScheduleValues>({ resolver: zodResolver(scheduleSchema), defaultValues: empty });
+	const startDate = useWatch({ control: form.control, name: "startDate" });
+	const { errors, isSubmitting: pending } = form.formState;
 	const ids = { title: useId(), time: useId(), duration: useId(), start: useId(), end: useId() };
 
 	if (!canWrite) return null;
 
 	function close(next: boolean) {
 		if (!next) {
-			setValues(empty);
-			setErrors({});
+			form.reset(empty);
 			setFailure(null);
 		}
 		setOpen(next);
-	}
-
-	function validate() {
-		const next: typeof errors = {};
-		if (!values.weekdays.length) next.weekdays = "Choose at least one day.";
-		if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(values.startTime)) next.startTime = "Choose a start time.";
-		if (!Number.isInteger(values.duration) || values.duration < 10 || values.duration > 720)
-			next.duration = "Use between 10 and 720 minutes.";
-		if (!values.startDate) next.startDate = "Choose the first date.";
-		if (values.endDate && values.endDate < values.startDate)
-			next.endDate = "The end date must be after the start date.";
-		setErrors(next);
-		return Object.keys(next).length === 0;
 	}
 
 	return (
@@ -318,17 +196,14 @@ export function AddScheduleDialog({ groupId, groupName }: { groupId: string; gro
 					<form
 						noValidate
 						className="grid gap-4"
-						onSubmit={async (event) => {
-							event.preventDefault();
-							if (!validate()) return;
-							setPending(true);
+						onSubmit={form.handleSubmit(async (values) => {
 							setFailure(null);
 							try {
 								const created = await api<{ sessionsCreated: number }>("/schedules", {
 									method: "POST",
 									json: {
 										groupId,
-										title: values.title.trim() || undefined,
+										title: values.title || undefined,
 										weekdays: values.weekdays,
 										startTime: values.startTime,
 										durationMinutes: values.duration,
@@ -343,10 +218,8 @@ export function AddScheduleDialog({ groupId, groupName }: { groupId: string; gro
 								router.refresh();
 							} catch (caught) {
 								setFailure(errorMessage(caught));
-							} finally {
-								setPending(false);
 							}
-						}}
+						})}
 					>
 						<DialogHeader>
 							<DialogTitle>Add a weekly schedule</DialogTitle>
@@ -357,61 +230,55 @@ export function AddScheduleDialog({ groupId, groupName }: { groupId: string; gro
 						</DialogHeader>
 						{failure ? <FormAlert>{failure}</FormAlert> : null}
 						<FieldShell label="Title (optional)" htmlFor={ids.title} hint={`Defaults to ${groupName}`}>
-							<Input
-								id={ids.title}
-								value={values.title}
-								maxLength={120}
-								onChange={(e) => setValues({ ...values, title: e.target.value })}
-							/>
+							<Input id={ids.title} maxLength={120} {...form.register("title")} />
 						</FieldShell>
-						<FieldShell label="Days" error={errors.weekdays}>
-							<WeekdayPicker
-								value={values.weekdays}
-								onChange={(weekdays) => setValues({ ...values, weekdays })}
+						<FieldShell label="Days" error={errors.weekdays?.message}>
+							<Controller
+								control={form.control}
+								name="weekdays"
+								render={({ field }) => <WeekdayPicker value={field.value} onChange={field.onChange} />}
 							/>
 						</FieldShell>
 						<div className="grid gap-4 sm:grid-cols-2">
-							<FieldShell label="Start time" htmlFor={ids.time} error={errors.startTime}>
+							<FieldShell label="Start time" htmlFor={ids.time} error={errors.startTime?.message}>
 								<Input
 									id={ids.time}
 									type="time"
-									value={values.startTime}
-									onChange={(e) => setValues({ ...values, startTime: e.target.value })}
 									aria-invalid={errors.startTime ? true : undefined}
 									className="tabular"
+									{...form.register("startTime")}
 								/>
 							</FieldShell>
-							<FieldShell label="Length" htmlFor={ids.duration} error={errors.duration}>
-								<MinutesInput
-									id={ids.duration}
-									value={values.duration}
-									min={10}
-									max={720}
-									onChange={(duration) => setValues({ ...values, duration })}
+							<FieldShell label="Length" htmlFor={ids.duration} error={errors.duration?.message}>
+								<Controller
+									control={form.control}
+									name="duration"
+									render={({ field }) => (
+										<MinutesInput
+											id={ids.duration}
+											value={field.value}
+											min={10}
+											max={720}
+											onChange={field.onChange}
+										/>
+									)}
 								/>
 							</FieldShell>
-							<FieldShell label="First date" htmlFor={ids.start} error={errors.startDate}>
-								<Input
-									id={ids.start}
-									type="date"
-									value={values.startDate}
-									onChange={(e) => setValues({ ...values, startDate: e.target.value })}
-									className="tabular"
-								/>
+							<FieldShell label="First date" htmlFor={ids.start} error={errors.startDate?.message}>
+								<Input id={ids.start} type="date" className="tabular" {...form.register("startDate")} />
 							</FieldShell>
 							<FieldShell
 								label="Last date (optional)"
 								htmlFor={ids.end}
-								error={errors.endDate}
+								error={errors.endDate?.message}
 								hint="Leave blank to keep going"
 							>
 								<Input
 									id={ids.end}
 									type="date"
-									value={values.endDate}
-									min={values.startDate}
-									onChange={(e) => setValues({ ...values, endDate: e.target.value })}
+									min={startDate}
 									className="tabular"
+									{...form.register("endDate")}
 								/>
 							</FieldShell>
 						</div>

@@ -13,11 +13,14 @@ import {
 import { Input } from "@attendai/ui/components/input";
 import { Label } from "@attendai/ui/components/label";
 import { Spinner } from "@attendai/ui/components/spinner";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Archive, ArchiveRestore, KeyRound, Pencil } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { encode } from "uqr";
+import { z } from "zod";
 import { ButtonLink } from "@/components/app/button-link";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
@@ -293,24 +296,26 @@ function AskConsentDialog({
 	hasEmail: boolean;
 }) {
 	const [link, setLink] = useState<{ url: string; expiresAt: string } | null>(null);
-	const [pending, setPending] = useState<"link" | "email" | null>(null);
+	const [busy, startTransition] = useTransition();
+	const [sending, setSending] = useState<"link" | "email">("link");
+	const pending = busy ? sending : null;
 	const [failure, setFailure] = useState<string | null>(null);
 
-	async function create(email: boolean) {
-		setPending(email ? "email" : "link");
-		setFailure(null);
-		try {
-			const result = await api<{ url: string; expiresAt: string; emailed: boolean }>(
-				`/students/${student.id}/consent-link`,
-				{ method: "POST", json: { email } },
-			);
-			setLink(result);
-			if (result.emailed) toast.success(`Consent link emailed to ${student.name}.`);
-		} catch (caught) {
-			setFailure(errorMessage(caught));
-		} finally {
-			setPending(null);
-		}
+	function create(email: boolean) {
+		setSending(email ? "email" : "link");
+		startTransition(async () => {
+			setFailure(null);
+			try {
+				const result = await api<{ url: string; expiresAt: string; emailed: boolean }>(
+					`/students/${student.id}/consent-link`,
+					{ method: "POST", json: { email } },
+				);
+				setLink(result);
+				if (result.emailed) toast.success(`Consent link emailed to ${student.name}.`);
+			} catch (caught) {
+				setFailure(errorMessage(caught));
+			}
+		});
 	}
 
 	function close(next: boolean) {
@@ -389,6 +394,24 @@ function AskConsentDialog({
 	);
 }
 
+// One message at a time, in the order a reader fixes them.
+const recordSchema = z
+	.object({ confirmed: z.boolean(), covers: z.boolean(), evidence: z.string().trim() })
+	.superRefine((v, ctx) => {
+		if (!v.confirmed)
+			ctx.addIssue({
+				code: "custom",
+				path: ["confirmed"],
+				message: "Tick the box to confirm you have their signed form.",
+			});
+		else if (v.evidence.length < 3)
+			ctx.addIssue({
+				code: "custom",
+				path: ["evidence"],
+				message: "Add a reference so the form can be found later.",
+			});
+	});
+
 function RecordConsentDialog({
 	open,
 	onOpenChange,
@@ -404,18 +427,18 @@ function RecordConsentDialog({
 	sharingOnly?: boolean;
 }) {
 	const router = useRouter();
-	const [confirmed, setConfirmed] = useState(false);
-	const [covers, setCovers] = useState(false);
-	const [evidence, setEvidence] = useState("");
-	const [pending, setPending] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
+	const form = useForm<z.infer<typeof recordSchema>>({
+		resolver: zodResolver(recordSchema),
+		defaultValues: { confirmed: false, covers: false, evidence: "" },
+	});
+	const { errors, isSubmitting: pending } = form.formState;
+	const problem = errors.confirmed?.message ?? errors.evidence?.message;
 	const ids = { check: useId(), covers: useId(), evidence: useId() };
 
 	function close(next: boolean) {
 		if (!next) {
-			setConfirmed(false);
-			setCovers(false);
-			setEvidence("");
+			form.reset();
 			setFailure(null);
 		}
 		onOpenChange(next);
@@ -427,27 +450,17 @@ function RecordConsentDialog({
 				<form
 					noValidate
 					className="grid gap-4"
-					onSubmit={async (event) => {
-						event.preventDefault();
-						if (!confirmed) {
-							setFailure("Tick the box to confirm you have their signed form.");
-							return;
-						}
-						if (evidence.trim().length < 3) {
-							setFailure("Add a reference so the form can be found later.");
-							return;
-						}
-						setPending(true);
+					onSubmit={form.handleSubmit(async ({ covers, evidence }) => {
 						setFailure(null);
 						try {
 							await api(`/students/${student.id}/consent`, {
 								method: "POST",
 								json: sharingOnly
-									? { action: "granted", scope: "sharing", evidence: evidence.trim() }
+									? { action: "granted", scope: "sharing", evidence }
 									: {
 											action: "granted",
 											confirmAdult: true,
-											evidence: evidence.trim(),
+											evidence,
 											coversSharing: sharingOffered && covers,
 										},
 							});
@@ -460,10 +473,8 @@ function RecordConsentDialog({
 							router.refresh();
 						} catch (caught) {
 							setFailure(errorMessage(caught));
-						} finally {
-							setPending(false);
 						}
-					}}
+					})}
 				>
 					<DialogHeader>
 						<DialogTitle>
@@ -475,13 +486,19 @@ function RecordConsentDialog({
 								: `Only use this if ${student.name} has signed a paper form agreeing to face check-in. Otherwise, use "Ask for consent" so they can choose for themselves.`}
 						</DialogDescription>
 					</DialogHeader>
-					{failure ? <FormAlert>{failure}</FormAlert> : null}
+					{failure || problem ? <FormAlert>{failure ?? problem}</FormAlert> : null}
 					<div className="flex items-start gap-3 rounded-md border px-3 py-3">
-						<Checkbox
-							id={ids.check}
-							checked={confirmed}
-							onCheckedChange={(next) => setConfirmed(Boolean(next))}
-							className="mt-0.5"
+						<Controller
+							control={form.control}
+							name="confirmed"
+							render={({ field }) => (
+								<Checkbox
+									id={ids.check}
+									checked={field.value}
+									onCheckedChange={(next) => field.onChange(Boolean(next))}
+									className="mt-0.5"
+								/>
+							)}
 						/>
 						<Label htmlFor={ids.check} className="text-sm leading-snug font-normal">
 							{sharingOnly
@@ -491,11 +508,17 @@ function RecordConsentDialog({
 					</div>
 					{sharingOffered && !sharingOnly ? (
 						<div className="flex items-start gap-3 rounded-md border px-3 py-3">
-							<Checkbox
-								id={ids.covers}
-								checked={covers}
-								onCheckedChange={(next) => setCovers(Boolean(next))}
-								className="mt-0.5"
+							<Controller
+								control={form.control}
+								name="covers"
+								render={({ field }) => (
+									<Checkbox
+										id={ids.covers}
+										checked={field.value}
+										onCheckedChange={(next) => field.onChange(Boolean(next))}
+										className="mt-0.5"
+									/>
+								)}
 							/>
 							<Label htmlFor={ids.covers} className="text-sm leading-snug font-normal">
 								The form also agrees to their face template being used on our other approved kiosks. Leave
@@ -507,10 +530,9 @@ function RecordConsentDialog({
 						<Label htmlFor={ids.evidence}>Form reference</Label>
 						<Input
 							id={ids.evidence}
-							value={evidence}
 							maxLength={200}
-							onChange={(e) => setEvidence(e.target.value)}
 							placeholder="For example, form 2026-031 in the office file"
+							{...form.register("evidence")}
 						/>
 					</div>
 					<DialogFooter>

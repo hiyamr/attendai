@@ -65,11 +65,3 @@ function KeypadIcon({ className }: { className?: string }) {
 		</svg>
 	);
 }
-
-export const STATUS_SWATCH: Record<AttendanceDisplayStatus, string> = {
-	present: "var(--status-present)",
-	late: "var(--status-late)",
-	absent: "var(--status-absent)",
-	excused: "var(--status-excused)",
-	not_recorded: "var(--status-pending)",
-};

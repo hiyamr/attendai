@@ -1,10 +1,13 @@
 "use client";
 
 import { Button } from "@attendai/ui/components/button";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertTriangle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FieldShell, TimezoneSelect } from "@/components/app/form-controls";
@@ -13,6 +16,11 @@ import { api, errorMessage } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 
 import { Panel, SaveActions } from "../_components/settings-ui";
+
+const schema = z.object({
+	name: z.string().trim().min(1, "Enter a name for your organisation.").max(100),
+	timezone: z.string(),
+});
 
 export function OrganisationForm({
 	organizationId,
@@ -28,22 +36,25 @@ export function OrganisationForm({
 	const router = useRouter();
 	const tzId = useId();
 	const [saved, setSaved] = useState({ name, timezone });
-	const [values, setValues] = useState({ name, timezone });
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const form = useForm<z.infer<typeof schema>>({
+		resolver: zodResolver(schema),
+		mode: "onChange",
+		defaultValues: saved,
+	});
+	const values = useWatch({ control: form.control }) as z.infer<typeof schema>;
+	const { errors, isSubmitting: pending } = form.formState;
 	const trimmed = values.name.trim();
 	const nameChanged = trimmed !== saved.name;
 	const tzChanged = values.timezone !== saved.timezone;
 	const dirty = nameChanged || tzChanged;
-	const invalid = trimmed.length === 0;
+	const invalid = Boolean(errors.name);
 
 	return (
 		<form
 			id="organisation-form"
-			onSubmit={async (e) => {
-				e.preventDefault();
-				if (!dirty || invalid || !canEdit) return;
-				setPending(true);
+			onSubmit={form.handleSubmit(async () => {
+				if (!dirty || !canEdit) return;
 				setError(null);
 				try {
 					if (nameChanged) {
@@ -53,16 +64,15 @@ export function OrganisationForm({
 					if (tzChanged) {
 						await api("/organisation/settings", { method: "PATCH", json: { timezone: values.timezone } });
 					}
-					setSaved({ name: trimmed, timezone: values.timezone });
-					setValues({ name: trimmed, timezone: values.timezone });
+					const next = { name: trimmed, timezone: values.timezone };
+					setSaved(next);
+					form.reset(next);
 					toast.success("Organisation saved");
 					router.refresh();
 				} catch (caught) {
 					setError(errorMessage(caught));
-				} finally {
-					setPending(false);
 				}
-			}}
+			})}
 		>
 			<Panel
 				title="Details"
@@ -72,7 +82,7 @@ export function OrganisationForm({
 							dirty={dirty}
 							pending={pending}
 							disabled={invalid}
-							onDiscard={() => setValues(saved)}
+							onDiscard={() => form.reset(saved)}
 							form="organisation-form"
 						/>
 					) : undefined
@@ -81,21 +91,22 @@ export function OrganisationForm({
 				<fieldset disabled={!canEdit} className="grid max-w-md gap-4">
 					<TextField
 						label="Organisation name"
-						value={values.name}
 						maxLength={100}
-						onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
-						error={invalid ? "Enter a name for your organisation." : undefined}
+						error={errors.name?.message}
 						autoComplete="organization"
+						{...form.register("name")}
 					/>
 					<FieldShell
 						label="Time zone"
 						htmlFor={tzId}
 						hint="Session times, lateness and reports all use this time zone."
 					>
-						<TimezoneSelect
-							id={tzId}
-							value={values.timezone}
-							onChange={(timezone) => setValues((v) => ({ ...v, timezone }))}
+						<Controller
+							control={form.control}
+							name="timezone"
+							render={({ field }) => (
+								<TimezoneSelect id={tzId} value={field.value} onChange={field.onChange} />
+							)}
 						/>
 					</FieldShell>
 					{tzChanged ? (

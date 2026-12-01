@@ -3,7 +3,7 @@
 import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
 import { CloudOff, MonitorSmartphone, RefreshCw } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { ButtonLink } from "@/components/app/button-link";
 import { GroupSwatch } from "@/components/app/group";
 import { Wordmark } from "@/components/brand";
@@ -72,13 +72,11 @@ export function OfflineView() {
 		};
 	}, []);
 
-	const students = useMemo(() => {
-		const term = q.trim().toLowerCase();
-		const list = data?.students ?? [];
-		return term
-			? list.filter((s) => s.name.toLowerCase().includes(term) || s.code.toLowerCase().includes(term))
-			: list;
-	}, [data, q]);
+	const term = q.trim().toLowerCase();
+	const list = data?.students ?? [];
+	const students = term
+		? list.filter((s) => s.name.toLowerCase().includes(term) || s.code.toLowerCase().includes(term))
+		: list;
 
 	return (
 		<div className="min-h-svh">

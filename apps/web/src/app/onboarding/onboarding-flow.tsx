@@ -1,15 +1,19 @@
 "use client";
 
 import type { OnboardingState } from "@attendai/db/schema";
+import { groupFields } from "@attendai/shared/inputs";
 import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { cn } from "@attendai/ui/lib/utils";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Check, Copy, Plus, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useId, useState } from "react";
+import { useId, useState, useTransition } from "react";
+import { Controller, useFieldArray, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 import {
 	ColourPicker,
 	FieldShell,
@@ -18,7 +22,6 @@ import {
 	ToggleRow,
 	WeekdayPicker,
 } from "@/components/app/form-controls";
-import type { GroupColour } from "@/components/app/group";
 import { FormAlert } from "@/components/auth/form-bits";
 import { api, errorMessage } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
@@ -261,15 +264,24 @@ function slugify(value: string) {
 		.slice(0, 48);
 }
 
+const workspaceSchema = z.object({
+	name: z.string().trim().min(1, "Enter a name for your organisation."),
+	timezone: z.string(),
+});
+
 function WorkspaceStep({ existing, onDone }: { existing: string | null; onDone: () => void }) {
 	const nameId = useId();
 	const tzId = useId();
-	const [name, setName] = useState("");
-	const [timezone, setTimezone] = useState(
-		() => Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London",
-	);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const form = useForm<z.infer<typeof workspaceSchema>>({
+		resolver: zodResolver(workspaceSchema),
+		defaultValues: {
+			name: "",
+			timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "Europe/London",
+		},
+	});
+	const { errors, isSubmitting } = form.formState;
+	const problem = error ?? errors.name?.message;
 
 	if (existing) {
 		return (
@@ -285,19 +297,12 @@ function WorkspaceStep({ existing, onDone }: { existing: string | null; onDone: 
 
 	return (
 		<form
-			onSubmit={async (event) => {
-				event.preventDefault();
-				if (!name.trim()) {
-					setError("Enter a name for your organisation.");
-					return;
-				}
-				setPending(true);
+			onSubmit={form.handleSubmit(async ({ name, timezone }) => {
 				setError(null);
 				const slug = `${slugify(name) || "workspace"}-${Math.random().toString(36).slice(2, 6)}`;
-				const result = await authClient.organization.create({ name: name.trim(), slug });
+				const result = await authClient.organization.create({ name, slug });
 				if (result.error || !result.data) {
 					setError(result.error?.message ?? "The organisation could not be created.");
-					setPending(false);
 					return;
 				}
 				await authClient.organization.setActive({ organizationId: result.data.id });
@@ -305,27 +310,25 @@ function WorkspaceStep({ existing, onDone }: { existing: string | null; onDone: 
 				await api("/organisation/onboarding", { method: "POST", json: { complete: "workspace" } }).catch(
 					() => undefined,
 				);
-				setPending(false);
 				onDone();
-			}}
+			})}
 		>
 			<StepHeading title="Name your workspace">
 				Use the name your students know. If you tutor on your own, your own name is fine.
 			</StepHeading>
-			{error ? (
+			{problem ? (
 				<div className="mb-4">
-					<FormAlert>{error}</FormAlert>
+					<FormAlert>{problem}</FormAlert>
 				</div>
 			) : null}
 			<div className="grid max-w-md gap-5">
 				<FieldShell label="Organisation name" htmlFor={nameId}>
 					<Input
 						id={nameId}
-						value={name}
-						onChange={(e) => setName(e.target.value)}
 						placeholder="Northfield Tutoring"
 						autoComplete="organization"
 						className="h-10"
+						{...form.register("name")}
 					/>
 				</FieldShell>
 				<FieldShell
@@ -333,13 +336,29 @@ function WorkspaceStep({ existing, onDone }: { existing: string | null; onDone: 
 					htmlFor={tzId}
 					hint="Session times, lateness and reports use this time zone, including clock changes."
 				>
-					<TimezoneSelect id={tzId} value={timezone} onChange={setTimezone} />
+					<Controller
+						control={form.control}
+						name="timezone"
+						render={({ field }) => <TimezoneSelect id={tzId} value={field.value} onChange={field.onChange} />}
+					/>
 				</FieldShell>
 			</div>
-			<StepActions pending={pending} label="Create workspace" />
+			<StepActions pending={isSubmitting} label="Create workspace" />
 		</form>
 	);
 }
+
+// The server checks the ranges; this only shapes the values.
+const preferencesSchema = z.object({
+	timezone: z.string(),
+	lateThresholdMinutes: z.number(),
+	windowOpensMinutesBefore: z.number(),
+	windowClosesMinutesAfter: z.number(),
+	checkInFace: z.boolean(),
+	checkInPin: z.boolean(),
+	checkInManual: z.boolean(),
+	biometricEnabled: z.boolean(),
+});
 
 function PreferencesStep({
 	initial,
@@ -353,30 +372,28 @@ function PreferencesStep({
 	const lateId = useId();
 	const opensId = useId();
 	const closesId = useId();
-	const [values, setValues] = useState(initial);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const set = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) =>
-		setValues((v) => ({ ...v, [key]: value }));
-	const noMethod =
-		!values.checkInPin && !values.checkInManual && !(values.checkInFace && values.biometricEnabled);
+	const form = useForm<z.infer<typeof preferencesSchema>>({
+		resolver: zodResolver(preferencesSchema),
+		defaultValues: initial,
+	});
+	const [checkInPin, checkInManual, checkInFace, biometricEnabled] = useWatch({
+		control: form.control,
+		name: ["checkInPin", "checkInManual", "checkInFace", "biometricEnabled"],
+	});
+	const noMethod = !checkInPin && !checkInManual && !(checkInFace && biometricEnabled);
 
 	return (
 		<form
-			onSubmit={async (event) => {
-				event.preventDefault();
-				setPending(true);
+			onSubmit={form.handleSubmit(async ({ timezone: _tz, ...rest }) => {
 				setError(null);
 				try {
-					const { timezone: _tz, ...rest } = values;
 					await api("/organisation/settings", { method: "PATCH", json: rest });
 					await onDone();
 				} catch (caught) {
 					setError(errorMessage(caught));
-				} finally {
-					setPending(false);
 				}
-			}}
+			})}
 		>
 			<StepHeading title="Attendance rules">
 				These apply to every group unless you override them for a particular group. You can change them any
@@ -389,27 +406,30 @@ function PreferencesStep({
 			) : null}
 			<div className="grid gap-5 sm:grid-cols-3">
 				<FieldShell label="Late after" htmlFor={lateId} hint="Minutes after the start time.">
-					<MinutesInput
-						id={lateId}
-						value={values.lateThresholdMinutes}
-						onChange={(v) => set("lateThresholdMinutes", v)}
-						max={120}
+					<Controller
+						control={form.control}
+						name="lateThresholdMinutes"
+						render={({ field }) => (
+							<MinutesInput id={lateId} value={field.value} onChange={field.onChange} max={120} />
+						)}
 					/>
 				</FieldShell>
 				<FieldShell label="Check-in opens" htmlFor={opensId} hint="Minutes before the start.">
-					<MinutesInput
-						id={opensId}
-						value={values.windowOpensMinutesBefore}
-						onChange={(v) => set("windowOpensMinutesBefore", v)}
-						max={240}
+					<Controller
+						control={form.control}
+						name="windowOpensMinutesBefore"
+						render={({ field }) => (
+							<MinutesInput id={opensId} value={field.value} onChange={field.onChange} max={240} />
+						)}
 					/>
 				</FieldShell>
 				<FieldShell label="Check-in closes" htmlFor={closesId} hint="Minutes after the start.">
-					<MinutesInput
-						id={closesId}
-						value={values.windowClosesMinutesAfter}
-						onChange={(v) => set("windowClosesMinutesAfter", v)}
-						min={5}
+					<Controller
+						control={form.control}
+						name="windowClosesMinutesAfter"
+						render={({ field }) => (
+							<MinutesInput id={closesId} value={field.value} onChange={field.onChange} min={5} />
+						)}
 					/>
 				</FieldShell>
 			</div>
@@ -417,32 +437,46 @@ function PreferencesStep({
 				<ToggleRow
 					title="Student PIN"
 					description="Students type their student code and a personal PIN at the kiosk."
-					checked={values.checkInPin}
-					onCheckedChange={(v) => set("checkInPin", v)}
+					checked={checkInPin}
+					onCheckedChange={(v) => form.setValue("checkInPin", v)}
 				/>
 				<ToggleRow
 					title="Tutor check-in"
 					description="A tutor confirms attendance at the kiosk or from their own device."
-					checked={values.checkInManual}
-					onCheckedChange={(v) => set("checkInManual", v)}
+					checked={checkInManual}
+					onCheckedChange={(v) => form.setValue("checkInManual", v)}
 				/>
 				<ToggleRow
 					title="Face verification (experimental)"
 					description="Optional, and only for adults who have agreed to it. Face data stays on the attendance device."
-					checked={values.biometricEnabled && values.checkInFace}
+					checked={biometricEnabled && checkInFace}
 					onCheckedChange={(v) => {
-						set("biometricEnabled", v);
-						set("checkInFace", v);
+						form.setValue("biometricEnabled", v);
+						form.setValue("checkInFace", v);
 					}}
 				/>
 			</div>
 			{noMethod ? (
 				<p className="text-destructive mt-3 text-sm">Keep at least one check-in method switched on.</p>
 			) : null}
-			<StepActions pending={pending} label="Save and continue" onSkip={onSkip} disabled={noMethod} />
+			<StepActions
+				pending={form.formState.isSubmitting}
+				label="Save and continue"
+				onSkip={onSkip}
+				disabled={noMethod}
+			/>
 		</form>
 	);
 }
+
+const groupSchema = z.object({
+	name: groupFields.name,
+	colour: groupFields.colour,
+	weekdays: z.array(z.number()),
+	startTime: z.string(),
+	duration: z.number(),
+	startDate: z.string(),
+});
 
 function GroupStep({
 	timezone,
@@ -457,31 +491,29 @@ function GroupStep({
 	const timeId = useId();
 	const durationId = useId();
 	const startId = useId();
-	const [name, setName] = useState("");
-	const [colour, setColour] = useState<GroupColour>("moss");
-	const [weekdays, setWeekdays] = useState<number[]>([]);
-	const [startTime, setStartTime] = useState("16:00");
-	const [duration, setDuration] = useState(60);
-	const [startDate, setStartDate] = useState(() =>
-		new Date().toLocaleDateString("en-CA", { timeZone: timezone }),
-	);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const form = useForm<z.infer<typeof groupSchema>>({
+		resolver: zodResolver(groupSchema),
+		defaultValues: {
+			name: "",
+			colour: "moss",
+			weekdays: [],
+			startTime: "16:00",
+			duration: 60,
+			startDate: new Date().toLocaleDateString("en-CA", { timeZone: timezone }),
+		},
+	});
+	const { errors, isSubmitting } = form.formState;
+	const problem = error ?? errors.name?.message;
 
 	return (
 		<form
-			onSubmit={async (event) => {
-				event.preventDefault();
-				if (!name.trim()) {
-					setError("Give the group a name.");
-					return;
-				}
-				setPending(true);
+			onSubmit={form.handleSubmit(async ({ name, colour, weekdays, startTime, duration, startDate }) => {
 				setError(null);
 				try {
 					const group = await api<{ id: string }>("/groups", {
 						method: "POST",
-						json: { name: name.trim(), colour },
+						json: { name, colour },
 					});
 					if (weekdays.length) {
 						await api("/schedules", {
@@ -499,31 +531,28 @@ function GroupStep({
 					await onDone(group.id);
 				} catch (caught) {
 					setError(errorMessage(caught));
-				} finally {
-					setPending(false);
 				}
-			}}
+			})}
 		>
 			<StepHeading title="Create your first group">
 				A group is a class, course or set of learners who meet together. Students can belong to several
 				groups.
 			</StepHeading>
-			{error ? (
+			{problem ? (
 				<div className="mb-4">
-					<FormAlert>{error}</FormAlert>
+					<FormAlert>{problem}</FormAlert>
 				</div>
 			) : null}
 			<div className="grid gap-5">
 				<FieldShell label="Group name" htmlFor={nameId} className="max-w-md">
-					<Input
-						id={nameId}
-						value={name}
-						onChange={(e) => setName(e.target.value)}
-						placeholder="GCSE Maths, Year 11"
-					/>
+					<Input id={nameId} placeholder="GCSE Maths, Year 11" {...form.register("name")} />
 				</FieldShell>
 				<FieldShell label="Colour" hint="Used on the timetable and reports so groups are easy to tell apart.">
-					<ColourPicker value={colour} onChange={setColour} />
+					<Controller
+						control={form.control}
+						name="colour"
+						render={({ field }) => <ColourPicker value={field.value} onChange={field.onChange} />}
+					/>
 				</FieldShell>
 				<div className="space-y-3 rounded-md border border-dashed p-4">
 					<div>
@@ -532,38 +561,47 @@ function GroupStep({
 							Optional. We add sessions eight weeks ahead, and their times stay put when the clocks change.
 						</p>
 					</div>
-					<WeekdayPicker value={weekdays} onChange={setWeekdays} />
+					<Controller
+						control={form.control}
+						name="weekdays"
+						render={({ field }) => <WeekdayPicker value={field.value} onChange={field.onChange} />}
+					/>
 					<div className="flex flex-wrap gap-4">
 						<FieldShell label="Starts at" htmlFor={timeId}>
-							<Input
-								id={timeId}
-								type="time"
-								value={startTime}
-								onChange={(e) => setStartTime(e.target.value)}
-								className="w-32"
-							/>
+							<Input id={timeId} type="time" className="w-32" {...form.register("startTime")} />
 						</FieldShell>
 						<FieldShell label="Duration" htmlFor={durationId}>
-							<MinutesInput id={durationId} value={duration} onChange={setDuration} min={10} max={720} />
+							<Controller
+								control={form.control}
+								name="duration"
+								render={({ field }) => (
+									<MinutesInput
+										id={durationId}
+										value={field.value}
+										onChange={field.onChange}
+										min={10}
+										max={720}
+									/>
+								)}
+							/>
 						</FieldShell>
 						<FieldShell label="From" htmlFor={startId}>
-							<Input
-								id={startId}
-								type="date"
-								value={startDate}
-								onChange={(e) => setStartDate(e.target.value)}
-								className="w-40"
-							/>
+							<Input id={startId} type="date" className="w-40" {...form.register("startDate")} />
 						</FieldShell>
 					</div>
 				</div>
 			</div>
-			<StepActions pending={pending} label="Create group" onSkip={onSkip} />
+			<StepActions pending={isSubmitting} label="Create group" onSkip={onSkip} />
 		</form>
 	);
 }
 
-type Row = { key: number; givenName: string; familyName: string };
+const emptyRow = { givenName: "", familyName: "" };
+const studentsSchema = z.object({
+	rows: z
+		.array(z.object({ givenName: z.string(), familyName: z.string() }))
+		.refine((rows) => rows.some((r) => r.givenName.trim()), "Add at least one student, or skip this step."),
+});
 
 function StudentsStep({
 	groupId,
@@ -576,25 +614,22 @@ function StudentsStep({
 	onDone: () => Promise<void>;
 	onSkip: () => void;
 }) {
-	const [rows, setRows] = useState<Row[]>([
-		{ key: 1, givenName: "", familyName: "" },
-		{ key: 2, givenName: "", familyName: "" },
-		{ key: 3, givenName: "", familyName: "" },
-	]);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const form = useForm<z.infer<typeof studentsSchema>>({
+		resolver: zodResolver(studentsSchema),
+		defaultValues: { rows: [emptyRow, emptyRow, emptyRow] },
+	});
+	const rows = useFieldArray({ control: form.control, name: "rows" });
+	const values = useWatch({ control: form.control, name: "rows" });
+	const { errors, isSubmitting } = form.formState;
+	const problem = error ?? errors.rows?.root?.message ?? errors.rows?.message;
 	const target = groupId ?? groups[0]?.id ?? null;
-	const filled = rows.filter((r) => r.givenName.trim());
+	const filled = values.filter((r) => r.givenName.trim());
 
 	return (
 		<form
-			onSubmit={async (event) => {
-				event.preventDefault();
-				if (!filled.length) {
-					setError("Add at least one student, or skip this step.");
-					return;
-				}
-				setPending(true);
+			onSubmit={form.handleSubmit(async (submitted) => {
+				const filled = submitted.rows.filter((r) => r.givenName.trim());
 				setError(null);
 				try {
 					for (const row of filled) {
@@ -611,18 +646,16 @@ function StudentsStep({
 					await onDone();
 				} catch (caught) {
 					setError(errorMessage(caught));
-				} finally {
-					setPending(false);
 				}
-			}}
+			})}
 		>
 			<StepHeading title="Add your students">
 				Each student gets a short code they use at the kiosk. You can import a spreadsheet later from the
 				students page.
 			</StepHeading>
-			{error ? (
+			{problem ? (
 				<div className="mb-4">
-					<FormAlert>{error}</FormAlert>
+					<FormAlert>{problem}</FormAlert>
 				</div>
 			) : null}
 			<div className="space-y-2">
@@ -630,44 +663,29 @@ function StudentsStep({
 					<span>Given name</span>
 					<span>Family name</span>
 				</div>
-				{rows.map((row, index) => (
-					<div key={row.key} className="grid grid-cols-[1fr_1fr_2.25rem] gap-2">
+				{rows.fields.map((row, index) => (
+					<div key={row.id} className="grid grid-cols-[1fr_1fr_2.25rem] gap-2">
 						<Input
 							aria-label={`Given name, row ${index + 1}`}
-							value={row.givenName}
-							onChange={(e) =>
-								setRows((all) =>
-									all.map((r) => (r.key === row.key ? { ...r, givenName: e.target.value } : r)),
-								)
-							}
+							{...form.register(`rows.${index}.givenName`)}
 						/>
 						<Input
 							aria-label={`Family name, row ${index + 1}`}
-							value={row.familyName}
-							onChange={(e) =>
-								setRows((all) =>
-									all.map((r) => (r.key === row.key ? { ...r, familyName: e.target.value } : r)),
-								)
-							}
+							{...form.register(`rows.${index}.familyName`)}
 						/>
 						<Button
 							type="button"
 							variant="ghost"
 							size="icon"
 							aria-label={`Remove row ${index + 1}`}
-							disabled={rows.length === 1}
-							onClick={() => setRows((all) => all.filter((r) => r.key !== row.key))}
+							disabled={rows.fields.length === 1}
+							onClick={() => rows.remove(index)}
 						>
 							<Trash2 />
 						</Button>
 					</div>
 				))}
-				<Button
-					type="button"
-					variant="outline"
-					size="sm"
-					onClick={() => setRows((all) => [...all, { key: Date.now(), givenName: "", familyName: "" }])}
-				>
+				<Button type="button" variant="outline" size="sm" onClick={() => rows.append(emptyRow)}>
 					<Plus />
 					Add another
 				</Button>
@@ -678,7 +696,7 @@ function StudentsStep({
 				</p>
 			) : null}
 			<StepActions
-				pending={pending}
+				pending={isSubmitting}
 				label={
 					filled.length ? `Add ${filled.length} student${filled.length === 1 ? "" : "s"}` : "Add students"
 				}
@@ -698,7 +716,7 @@ function DeviceStep({
 	onSkip: () => void;
 }) {
 	const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
-	const [pending, setPending] = useState(false);
+	const [pending, startTransition] = useTransition();
 	const [error, setError] = useState<string | null>(null);
 
 	return (
@@ -746,17 +764,18 @@ function DeviceStep({
 							<Button
 								variant="outline"
 								disabled={!canManage || pending}
-								onClick={async () => {
-									setPending(true);
-									setError(null);
-									try {
-										setCode(await api("/devices/pairing-codes", { method: "POST", json: { groupIds: [] } }));
-									} catch (caught) {
-										setError(errorMessage(caught));
-									} finally {
-										setPending(false);
-									}
-								}}
+								onClick={() =>
+									startTransition(async () => {
+										setError(null);
+										try {
+											setCode(
+												await api("/devices/pairing-codes", { method: "POST", json: { groupIds: [] } }),
+											);
+										} catch (caught) {
+											setError(errorMessage(caught));
+										}
+									})
+								}
 							>
 								{pending ? <Spinner /> : null}
 								Generate pairing code

@@ -4,9 +4,12 @@ import { Button } from "@attendai/ui/components/button";
 import { Input } from "@attendai/ui/components/input";
 import { Label } from "@attendai/ui/components/label";
 import { cn } from "@attendai/ui/lib/utils";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { Printer } from "lucide-react";
 import Link from "next/link";
 import { useId, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
+import { z } from "zod";
 
 import { SelectFilter, useSetParams } from "../../_list/controls";
 
@@ -16,6 +19,17 @@ const PRESETS = [
 	{ value: "12m", label: "Last 12 months" },
 	{ value: "custom", label: "Custom" },
 ];
+
+// Both messages sit on "to" so the form shows one at a time, as it always has.
+const customSchema = z.object({ from: z.string(), to: z.string() }).superRefine((v, ctx) => {
+	if (!v.from || !v.to) ctx.addIssue({ code: "custom", path: ["to"], message: "Choose both dates." });
+	else if (v.to < v.from)
+		ctx.addIssue({
+			code: "custom",
+			path: ["to"],
+			message: "The end date must be on or after the start date.",
+		});
+});
 
 export function ReportFilters({
 	range,
@@ -30,9 +44,13 @@ export function ReportFilters({
 }) {
 	const { hrefWith, set } = useSetParams();
 	const ids = { from: useId(), to: useId() };
-	const [custom, setCustom] = useState({ from, to });
 	const [showCustom, setShowCustom] = useState(range === "custom");
-	const [error, setError] = useState<string | null>(null);
+	const form = useForm<z.infer<typeof customSchema>>({
+		resolver: zodResolver(customSchema),
+		defaultValues: { from, to },
+	});
+	const customFrom = useWatch({ control: form.control, name: "from" });
+	const error = form.formState.errors.to?.message;
 
 	return (
 		<div className="no-print space-y-3">
@@ -94,39 +112,20 @@ export function ReportFilters({
 			{showCustom ? (
 				<form
 					className="bg-surface flex flex-wrap items-end gap-3 rounded-lg border px-3 py-3"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (!custom.from || !custom.to) {
-							setError("Choose both dates.");
-							return;
-						}
-						if (custom.to < custom.from) {
-							setError("The end date must be on or after the start date.");
-							return;
-						}
-						setError(null);
-						set({ range: "custom", from: custom.from, to: custom.to });
-					}}
+					onSubmit={form.handleSubmit((values) => set({ range: "custom", ...values }))}
 				>
 					<div className="space-y-1.5">
 						<Label htmlFor={ids.from}>From</Label>
-						<Input
-							id={ids.from}
-							type="date"
-							value={custom.from}
-							onChange={(e) => setCustom({ ...custom, from: e.target.value })}
-							className="tabular w-44"
-						/>
+						<Input id={ids.from} type="date" className="tabular w-44" {...form.register("from")} />
 					</div>
 					<div className="space-y-1.5">
 						<Label htmlFor={ids.to}>To</Label>
 						<Input
 							id={ids.to}
 							type="date"
-							value={custom.to}
-							min={custom.from}
-							onChange={(e) => setCustom({ ...custom, to: e.target.value })}
+							min={customFrom}
 							className="tabular w-44"
+							{...form.register("to")}
 						/>
 					</div>
 					<Button type="submit" variant="secondary">

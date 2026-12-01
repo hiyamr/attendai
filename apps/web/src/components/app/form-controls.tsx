@@ -4,7 +4,7 @@ import { Label } from "@attendai/ui/components/label";
 import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native-select";
 import { Switch } from "@attendai/ui/components/switch";
 import { cn } from "@attendai/ui/lib/utils";
-import { useId, useMemo } from "react";
+import { useId } from "react";
 
 import { GROUP_COLOUR_LABELS, GROUP_COLOURS, type GroupColour, groupVar } from "./group";
 
@@ -47,13 +47,11 @@ export function TimezoneSelect({
 	onChange: (value: string) => void;
 	id?: string;
 }) {
-	const zones = useMemo(() => {
-		const list =
-			typeof Intl.supportedValuesOf === "function"
-				? Intl.supportedValuesOf("timeZone")
-				: ["Europe/London", "UTC"];
-		return list.includes(value) ? list : [value, ...list];
-	}, [value]);
+	const list =
+		typeof Intl.supportedValuesOf === "function"
+			? Intl.supportedValuesOf("timeZone")
+			: ["Europe/London", "UTC"];
+	const zones = list.includes(value) ? list : [value, ...list];
 	return (
 		<NativeSelect id={id} value={value} onChange={(e) => onChange(e.target.value)} className="w-full">
 			{zones.map((zone) => (

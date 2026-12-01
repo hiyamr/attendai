@@ -3,9 +3,12 @@
 import { PASSPHRASE_MAX_LENGTH, PASSPHRASE_MIN_LENGTH, validateKioskPassphrase } from "@attendai/shared/pin";
 import { Button } from "@attendai/ui/components/button";
 import { Spinner } from "@attendai/ui/components/spinner";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
 import { FormAlert, TextField } from "@/components/auth/form-bits";
@@ -14,35 +17,38 @@ import { authClient } from "@/lib/auth-client";
 
 import { Panel, SaveActions } from "../_components/settings-ui";
 
+const nameSchema = z.object({ name: z.string().trim().min(1, "Enter your name.").max(100) });
+
 export function NameForm({ name, email }: { name: string; email: string }) {
 	const router = useRouter();
-	const [value, setValue] = useState(name);
 	const [saved, setSaved] = useState(name);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const trimmed = value.trim();
-	const dirty = trimmed !== saved;
-	const invalid = trimmed.length === 0;
+	const form = useForm<z.infer<typeof nameSchema>>({
+		resolver: zodResolver(nameSchema),
+		mode: "onChange",
+		defaultValues: { name },
+	});
+	const value = useWatch({ control: form.control, name: "name" });
+	const { errors, isSubmitting: pending } = form.formState;
+	const dirty = value.trim() !== saved;
+	const invalid = Boolean(errors.name);
 
 	return (
 		<form
 			id="profile-name"
-			onSubmit={async (e) => {
-				e.preventDefault();
-				if (!dirty || invalid) return;
-				setPending(true);
+			onSubmit={form.handleSubmit(async (values) => {
+				if (!dirty) return;
 				setError(null);
-				const result = await authClient.updateUser({ name: trimmed });
-				setPending(false);
+				const result = await authClient.updateUser({ name: values.name });
 				if (result.error) {
 					setError(result.error.message ?? "Your name could not be saved. Try again.");
 					return;
 				}
-				setSaved(trimmed);
-				setValue(trimmed);
+				setSaved(values.name);
+				form.reset(values);
 				toast.success("Name saved");
 				router.refresh();
-			}}
+			})}
 		>
 			<Panel
 				title="Your details"
@@ -51,7 +57,7 @@ export function NameForm({ name, email }: { name: string; email: string }) {
 						dirty={dirty}
 						pending={pending}
 						disabled={invalid}
-						onDiscard={() => setValue(saved)}
+						onDiscard={() => form.reset({ name: saved })}
 						form="profile-name"
 					/>
 				}
@@ -59,11 +65,10 @@ export function NameForm({ name, email }: { name: string; email: string }) {
 				<div className="grid max-w-md gap-4">
 					<TextField
 						label="Full name"
-						value={value}
-						onChange={(e) => setValue(e.target.value)}
 						maxLength={100}
 						autoComplete="name"
-						error={invalid ? "Enter your name." : undefined}
+						error={errors.name?.message}
+						{...form.register("name")}
 					/>
 					<TextField
 						label="Email"
@@ -84,6 +89,19 @@ export function NameForm({ name, email }: { name: string; email: string }) {
 	);
 }
 
+const passphraseSchema = z
+	.object({
+		passphrase: z.string().superRefine((value, ctx) => {
+			const problem = validateKioskPassphrase(value);
+			if (problem) ctx.addIssue({ code: "custom", message: problem });
+		}),
+		confirm: z.string(),
+	})
+	.refine((v) => v.passphrase === v.confirm, {
+		path: ["confirm"],
+		message: "The two passphrases don't match.",
+	});
+
 export function KioskPassphraseForm({
 	hasPassphrase,
 	staffCode,
@@ -93,40 +111,29 @@ export function KioskPassphraseForm({
 }) {
 	const router = useRouter();
 	const [editing, setEditing] = useState(!hasPassphrase);
-	const [passphrase, setPassphrase] = useState("");
-	const [confirm, setConfirm] = useState("");
-	const [errors, setErrors] = useState<{ passphrase?: string; confirm?: string; form?: string }>({});
-	const [pending, setPending] = useState(false);
+	const [formError, setFormError] = useState<string | null>(null);
 	const [removeOpen, setRemoveOpen] = useState(false);
+	const form = useForm<z.infer<typeof passphraseSchema>>({
+		resolver: zodResolver(passphraseSchema),
+		defaultValues: { passphrase: "", confirm: "" },
+	});
+	const passphrase = useWatch({ control: form.control, name: "passphrase" });
+	const { errors, isSubmitting: pending } = form.formState;
 
 	const showForm = editing || !hasPassphrase;
 
-	async function save(e: React.FormEvent) {
-		e.preventDefault();
-		const problem = validateKioskPassphrase(passphrase);
-		if (problem) {
-			setErrors({ passphrase: problem });
-			return;
-		}
-		if (passphrase !== confirm) {
-			setErrors({ confirm: "The two passphrases don't match." });
-			return;
-		}
-		setPending(true);
-		setErrors({});
+	const save = form.handleSubmit(async (values) => {
+		setFormError(null);
 		try {
-			await api("/me/kiosk-passphrase", { method: "PUT", json: { passphrase } });
+			await api("/me/kiosk-passphrase", { method: "PUT", json: { passphrase: values.passphrase } });
 			toast.success(hasPassphrase ? "Kiosk passphrase changed" : "Kiosk passphrase set");
-			setPassphrase("");
-			setConfirm("");
+			form.reset();
 			setEditing(false);
 			router.refresh();
 		} catch (caught) {
-			setErrors({ form: errorMessage(caught) });
-		} finally {
-			setPending(false);
+			setFormError(errorMessage(caught));
 		}
-	}
+	});
 
 	return (
 		<Panel
@@ -142,9 +149,8 @@ export function KioskPassphraseForm({
 							type="password"
 							autoComplete="new-password"
 							maxLength={PASSPHRASE_MAX_LENGTH}
-							value={passphrase}
-							onChange={(e) => setPassphrase(e.target.value)}
-							error={errors.passphrase}
+							error={errors.passphrase?.message}
+							{...form.register("passphrase")}
 							hint={`At least ${PASSPHRASE_MIN_LENGTH} characters. A few words together works well.`}
 						/>
 						<TextField
@@ -152,16 +158,15 @@ export function KioskPassphraseForm({
 							type="password"
 							autoComplete="new-password"
 							maxLength={PASSPHRASE_MAX_LENGTH}
-							value={confirm}
-							onChange={(e) => setConfirm(e.target.value)}
-							error={errors.confirm}
+							error={errors.confirm?.message}
+							{...form.register("confirm")}
 						/>
 					</div>
 					<p className="text-muted-foreground text-xs">
 						Don&apos;t share it. Paired devices pick up a new passphrase straight away when you next open the
 						staff tools, or at their next sync.
 					</p>
-					{errors.form ? <FormAlert>{errors.form}</FormAlert> : null}
+					{formError ? <FormAlert>{formError}</FormAlert> : null}
 					<div className="flex flex-wrap gap-2">
 						<Button type="submit" disabled={pending || passphrase.length === 0}>
 							{pending ? <Spinner /> : null}
@@ -173,9 +178,8 @@ export function KioskPassphraseForm({
 								variant="ghost"
 								onClick={() => {
 									setEditing(false);
-									setPassphrase("");
-									setConfirm("");
-									setErrors({});
+									form.reset();
+									setFormError(null);
 								}}
 							>
 								Cancel

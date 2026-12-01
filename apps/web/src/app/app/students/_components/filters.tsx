@@ -1,5 +1,3 @@
-"use client";
-
 import { SearchFilter, SelectFilter } from "../../_list/controls";
 
 export function StudentFilters({ groups }: { groups: { id: string; name: string }[] }) {

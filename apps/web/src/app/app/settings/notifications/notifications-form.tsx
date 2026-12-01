@@ -1,7 +1,10 @@
 "use client";
 
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ToggleRow } from "@/components/app/form-controls";
 import { FormAlert } from "@/components/auth/form-bits";
@@ -9,26 +12,25 @@ import { api, errorMessage } from "@/lib/api";
 
 import { type EmailDeliveryMode, EmailDeliveryNote, Panel, SaveActions } from "../_components/settings-ui";
 
-type Prefs = {
-	emailReviewQueue: boolean;
-	emailDeviceChanges: boolean;
-	inAppReviewQueue: boolean;
-	inAppDeviceChanges: boolean;
-	inAppMemberChanges: boolean;
-};
+const schema = z.object({
+	emailReviewQueue: z.boolean(),
+	emailDeviceChanges: z.boolean(),
+	inAppReviewQueue: z.boolean(),
+	inAppDeviceChanges: z.boolean(),
+	inAppMemberChanges: z.boolean(),
+});
+type Prefs = z.infer<typeof schema>;
 
 export function NotificationsForm({ initial, delivery }: { initial: Prefs; delivery: EmailDeliveryMode }) {
-	const [saved, setSaved] = useState(initial);
-	const [values, setValues] = useState(initial);
-	const [pending, setPending] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const changed = (Object.keys(values) as (keyof Prefs)[]).filter((key) => values[key] !== saved[key]);
-	const dirty = changed.length > 0;
+	const form = useForm<Prefs>({ resolver: zodResolver(schema), defaultValues: initial });
+	const values = useWatch({ control: form.control }) as Prefs;
+	const { isDirty: dirty, isSubmitting: pending, dirtyFields } = form.formState;
 	const emailOff = delivery === "unavailable";
 
 	const row = (key: keyof Prefs, disabled = false) => ({
 		checked: disabled ? false : values[key],
-		onCheckedChange: (value: boolean) => setValues((v) => ({ ...v, [key]: value })),
+		onCheckedChange: (value: boolean) => form.setValue(key, value, { shouldDirty: true }),
 		disabled,
 	});
 
@@ -36,24 +38,20 @@ export function NotificationsForm({ initial, delivery }: { initial: Prefs; deliv
 		<form
 			id="notifications-form"
 			className="space-y-5"
-			onSubmit={async (e) => {
-				e.preventDefault();
+			onSubmit={form.handleSubmit(async (next) => {
 				if (!dirty) return;
-				setPending(true);
 				setError(null);
 				try {
 					await api("/me/preferences", {
 						method: "PATCH",
-						json: Object.fromEntries(changed.map((key) => [key, values[key]])),
+						json: Object.fromEntries(Object.keys(dirtyFields).map((key) => [key, next[key as keyof Prefs]])),
 					});
-					setSaved(values);
+					form.reset(next);
 					toast.success("Notification settings saved");
 				} catch (caught) {
 					setError(errorMessage(caught));
-				} finally {
-					setPending(false);
 				}
-			}}
+			})}
 		>
 			<Panel title="In the app" description="Shown under the bell at the top of the page.">
 				<div className="-my-3 divide-y">
@@ -102,7 +100,7 @@ export function NotificationsForm({ initial, delivery }: { initial: Prefs; deliv
 				<SaveActions
 					dirty={dirty}
 					pending={pending}
-					onDiscard={() => setValues(saved)}
+					onDiscard={() => form.reset()}
 					form="notifications-form"
 				/>
 			</div>

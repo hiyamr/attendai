@@ -6,9 +6,12 @@ import { NativeSelect, NativeSelectOption } from "@attendai/ui/components/native
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
 import { cn } from "@attendai/ui/lib/utils";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { Controller, useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { FieldShell, MinutesInput, WeekdayPicker } from "@/components/app/form-controls";
 import { FormAlert } from "@/components/auth/form-bits";
@@ -45,42 +48,73 @@ export function NewSessionForm({
 		notes: useId(),
 		until: useId(),
 	};
-	const [kind, setKind] = useState<"once" | "weekly">("once");
-	const [title, setTitle] = useState("");
-	const [groupId, setGroupId] = useState(defaultGroupId);
-	const [date, setDate] = useState(today);
-	const [startTime, setStartTime] = useState("16:00");
-	const [duration, setDuration] = useState(60);
-	const [late, setLate] = useState(lateThreshold);
-	const [deviceId, setDeviceId] = useState("");
-	const [notes, setNotes] = useState("");
-	const [weekdays, setWeekdays] = useState<number[]>([]);
-	const [endDate, setEndDate] = useState("");
-	const [pending, setPending] = useState(false);
+	const schema = z
+		.object({
+			kind: z.enum(["once", "weekly"]),
+			title: z.string(),
+			groupId: z.string(),
+			date: z.string(),
+			startTime: z.string(),
+			duration: z.number(),
+			late: z.number(),
+			deviceId: z.string(),
+			notes: z.string(),
+			weekdays: z.array(z.number()),
+			endDate: z.string(),
+		})
+		.superRefine((v, ctx) => {
+			const named = Boolean(groups.find((g) => g.id === v.groupId));
+			if (v.kind === "weekly" && !v.groupId)
+				ctx.addIssue({
+					code: "custom",
+					path: ["groupId"],
+					message: "Weekly timetables belong to a group. Choose one.",
+				});
+			else if (v.kind === "weekly" && v.weekdays.length === 0)
+				ctx.addIssue({ code: "custom", path: ["weekdays"], message: "Choose at least one day of the week." });
+			else if (v.kind === "once" && !v.title.trim() && !named)
+				ctx.addIssue({ code: "custom", path: ["title"], message: "Give the session a title." });
+		});
+	const form = useForm<z.infer<typeof schema>>({
+		resolver: zodResolver(schema),
+		defaultValues: {
+			kind: "once",
+			title: "",
+			groupId: defaultGroupId,
+			date: today,
+			startTime: "16:00",
+			duration: 60,
+			late: lateThreshold,
+			deviceId: "",
+			notes: "",
+			weekdays: [],
+			endDate: "",
+		},
+	});
+	const [kind, groupId, date] = useWatch({ control: form.control, name: ["kind", "groupId", "date"] });
+	const { errors, isSubmitting, isSubmitSuccessful } = form.formState;
 	const [error, setError] = useState<string | null>(null);
+	// Stays busy after a successful save while the next page loads.
+	const pending = isSubmitting || (isSubmitSuccessful && !error);
+	const problem = errors.groupId?.message ?? errors.weekdays?.message ?? errors.title?.message;
 
 	const groupName = groups.find((g) => g.id === groupId)?.name ?? "";
 
-	async function submit(event: React.FormEvent) {
-		event.preventDefault();
+	const submit = form.handleSubmit(async (values) => {
 		setError(null);
-		if (kind === "weekly" && !groupId) return setError("Weekly timetables belong to a group. Choose one.");
-		if (kind === "weekly" && weekdays.length === 0) return setError("Choose at least one day of the week.");
-		if (kind === "once" && !title.trim() && !groupName) return setError("Give the session a title.");
-		setPending(true);
 		try {
-			if (kind === "once") {
+			if (values.kind === "once") {
 				const created = await api<{ id: string }>("/sessions", {
 					method: "POST",
 					json: {
-						title: title.trim() || groupName,
-						groupId: groupId || null,
-						date,
-						startTime,
-						durationMinutes: duration,
-						lateThresholdMinutes: late,
-						deviceId: deviceId || null,
-						notes: notes || undefined,
+						title: values.title.trim() || groupName,
+						groupId: values.groupId || null,
+						date: values.date,
+						startTime: values.startTime,
+						durationMinutes: values.duration,
+						lateThresholdMinutes: values.late,
+						deviceId: values.deviceId || null,
+						notes: values.notes || undefined,
 					},
 				});
 				toast.success("Session created");
@@ -89,26 +123,25 @@ export function NewSessionForm({
 				const created = await api<{ sessionsCreated: number }>("/schedules", {
 					method: "POST",
 					json: {
-						groupId,
-						title: title.trim() || undefined,
-						weekdays,
-						startTime,
-						durationMinutes: duration,
-						startDate: date,
-						endDate: endDate || null,
-						deviceId: deviceId || null,
-						lateThresholdMinutes: late === lateThreshold ? null : late,
+						groupId: values.groupId,
+						title: values.title.trim() || undefined,
+						weekdays: values.weekdays,
+						startTime: values.startTime,
+						durationMinutes: values.duration,
+						startDate: values.date,
+						endDate: values.endDate || null,
+						deviceId: values.deviceId || null,
+						lateThresholdMinutes: values.late === lateThreshold ? null : values.late,
 					},
 				});
 				toast.success(`Timetable saved. ${created.sessionsCreated} sessions added.`);
-				router.push(`/app/sessions?week=${date}` as never);
+				router.push(`/app/sessions?week=${values.date}` as never);
 			}
 			router.refresh();
 		} catch (caught) {
 			setError(errorMessage(caught));
-			setPending(false);
 		}
-	}
+	});
 
 	return (
 		<form onSubmit={submit} className="bg-surface space-y-6 rounded-lg border p-5 sm:p-6">
@@ -126,7 +159,7 @@ export function NewSessionForm({
 						key={value}
 						type="button"
 						aria-pressed={kind === value}
-						onClick={() => setKind(value)}
+						onClick={() => form.setValue("kind", value)}
 						className={cn(
 							"focus-visible:ring-ring rounded-[5px] px-3.5 py-1.5 text-sm outline-none focus-visible:ring-2",
 							kind === value ? "bg-secondary font-medium" : "text-muted-foreground hover:text-foreground",
@@ -137,16 +170,11 @@ export function NewSessionForm({
 				))}
 			</fieldset>
 
-			{error ? <FormAlert>{error}</FormAlert> : null}
+			{error || problem ? <FormAlert>{error ?? problem}</FormAlert> : null}
 
 			<div className="grid gap-5 sm:grid-cols-2">
 				<FieldShell label="Group" htmlFor={ids.group}>
-					<NativeSelect
-						id={ids.group}
-						value={groupId}
-						onChange={(e) => setGroupId(e.target.value)}
-						className="w-full"
-					>
+					<NativeSelect id={ids.group} className="w-full" {...form.register("groupId")}>
 						{canCreateWithoutGroup && kind === "once" ? (
 							<NativeSelectOption value="">No group</NativeSelectOption>
 						) : null}
@@ -162,36 +190,41 @@ export function NewSessionForm({
 					htmlFor={ids.title}
 					hint={groupName ? `Leave blank to use "${groupName}".` : undefined}
 				>
-					<Input
-						id={ids.title}
-						value={title}
-						onChange={(e) => setTitle(e.target.value)}
-						placeholder={groupName || "Revision clinic"}
-					/>
+					<Input id={ids.title} placeholder={groupName || "Revision clinic"} {...form.register("title")} />
 				</FieldShell>
 			</div>
 
 			{kind === "weekly" ? (
 				<FieldShell label="Days">
-					<WeekdayPicker value={weekdays} onChange={setWeekdays} />
+					<Controller
+						control={form.control}
+						name="weekdays"
+						render={({ field }) => <WeekdayPicker value={field.value} onChange={field.onChange} />}
+					/>
 				</FieldShell>
 			) : null}
 
 			<div className="grid gap-5 sm:grid-cols-3">
 				<FieldShell label={kind === "once" ? "Date" : "Starting from"} htmlFor={ids.date}>
-					<Input id={ids.date} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+					<Input id={ids.date} type="date" required {...form.register("date")} />
 				</FieldShell>
 				<FieldShell label="Start time" htmlFor={ids.time}>
-					<Input
-						id={ids.time}
-						type="time"
-						value={startTime}
-						onChange={(e) => setStartTime(e.target.value)}
-						required
-					/>
+					<Input id={ids.time} type="time" required {...form.register("startTime")} />
 				</FieldShell>
 				<FieldShell label="Duration" htmlFor={ids.duration}>
-					<MinutesInput id={ids.duration} value={duration} onChange={setDuration} min={10} max={720} />
+					<Controller
+						control={form.control}
+						name="duration"
+						render={({ field }) => (
+							<MinutesInput
+								id={ids.duration}
+								value={field.value}
+								onChange={field.onChange}
+								min={10}
+								max={720}
+							/>
+						)}
+					/>
 				</FieldShell>
 			</div>
 
@@ -201,32 +234,26 @@ export function NewSessionForm({
 					htmlFor={ids.until}
 					hint="Optional. Leave blank to keep the timetable running."
 				>
-					<Input
-						id={ids.until}
-						type="date"
-						value={endDate}
-						min={date}
-						onChange={(e) => setEndDate(e.target.value)}
-						className="max-w-48"
-					/>
+					<Input id={ids.until} type="date" min={date} className="max-w-48" {...form.register("endDate")} />
 				</FieldShell>
 			) : null}
 
 			<div className="grid gap-5 sm:grid-cols-2">
 				<FieldShell label="Late after" htmlFor={ids.late} hint="Minutes after the start time.">
-					<MinutesInput id={ids.late} value={late} onChange={setLate} max={120} />
+					<Controller
+						control={form.control}
+						name="late"
+						render={({ field }) => (
+							<MinutesInput id={ids.late} value={field.value} onChange={field.onChange} max={120} />
+						)}
+					/>
 				</FieldShell>
 				<FieldShell
 					label="Attendance device"
 					htmlFor={ids.device}
 					hint="Optional. Devices assigned to the group can take check-ins anyway."
 				>
-					<NativeSelect
-						id={ids.device}
-						value={deviceId}
-						onChange={(e) => setDeviceId(e.target.value)}
-						className="w-full"
-					>
+					<NativeSelect id={ids.device} className="w-full" {...form.register("deviceId")}>
 						<NativeSelectOption value="">Any device for this group</NativeSelectOption>
 						{devices.map((d) => (
 							<NativeSelectOption key={d.id} value={d.id}>
@@ -239,7 +266,7 @@ export function NewSessionForm({
 
 			{kind === "once" ? (
 				<FieldShell label="Notes" htmlFor={ids.notes} hint="Visible to tutors only.">
-					<Textarea id={ids.notes} value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} />
+					<Textarea id={ids.notes} rows={3} {...form.register("notes")} />
 				</FieldShell>
 			) : null}
 

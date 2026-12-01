@@ -124,8 +124,6 @@ export function AttendanceTrendChart({ data, height = 200 }: { data: TrendPoint[
 	);
 }
 
-export type CompareRow = { name: string; colour: string; rate: number | null; late: number; absent: number };
-
 export function WeekdayChart({
 	data,
 }: {

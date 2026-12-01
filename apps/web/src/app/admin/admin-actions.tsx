@@ -5,53 +5,46 @@ import { Input } from "@attendai/ui/components/input";
 import { Label } from "@attendai/ui/components/label";
 import { Spinner } from "@attendai/ui/components/spinner";
 import { Textarea } from "@attendai/ui/components/textarea";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useId, useState } from "react";
+import { useForm, useWatch } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/app/confirm-dialog";
+import { errorMessage, request } from "@/lib/api";
 
-async function adminApi<T>(path: string, init: { method?: string; json?: unknown } = {}): Promise<T> {
-	const response = await fetch(`/api/admin${path}`, {
-		method: init.method ?? "POST",
-		headers: init.json !== undefined ? { "Content-Type": "application/json" } : undefined,
-		body: init.json !== undefined ? JSON.stringify(init.json) : undefined,
-		credentials: "same-origin",
-	});
-	const payload = (await response.json().catch(() => null)) as
-		| { data: T }
-		| { error: { message: string } }
-		| null;
-	if (!response.ok || !payload || "error" in payload) {
-		throw new Error(payload && "error" in payload ? payload.error.message : "That didn't work. Try again.");
-	}
-	return payload.data;
-}
+const adminApi = <T,>(path: string, init: { method?: string; json?: unknown } = {}) =>
+	request<T>(`/api/admin${path}`, { method: "POST", ...init });
+
+const checkSchema = z.object({ password: z.string().min(1) });
 
 /** The second password check before the console opens. Lasts 30 minutes. */
 export function AdminCheckForm({ name }: { name: string }) {
 	const router = useRouter();
 	const id = useId();
-	const [password, setPassword] = useState("");
 	const [error, setError] = useState<string | null>(null);
-	const [pending, setPending] = useState(false);
+	const form = useForm<z.infer<typeof checkSchema>>({
+		resolver: zodResolver(checkSchema),
+		defaultValues: { password: "" },
+	});
+	const password = useWatch({ control: form.control, name: "password" });
+	const { isSubmitting } = form.formState;
 	return (
 		<form
 			className="mx-auto max-w-sm space-y-4 py-10"
-			onSubmit={async (event) => {
-				event.preventDefault();
-				setPending(true);
+			onSubmit={form.handleSubmit(async (values) => {
 				setError(null);
 				try {
-					await adminApi("/check", { json: { password } });
+					await adminApi("/check", { json: values });
 					router.refresh();
 				} catch (caught) {
-					setError(caught instanceof Error ? caught.message : "That didn't work.");
+					setError(errorMessage(caught));
 				} finally {
-					setPending(false);
-					setPassword("");
+					form.reset();
 				}
-			}}
+			})}
 		>
 			<div className="space-y-1">
 				<h1 className="text-xl font-semibold tracking-[-0.02em]">Confirm it&apos;s you, {name}</h1>
@@ -70,13 +63,12 @@ export function AdminCheckForm({ name }: { name: string }) {
 					id={id}
 					type="password"
 					autoComplete="current-password"
-					value={password}
-					onChange={(e) => setPassword(e.target.value)}
 					required
+					{...form.register("password")}
 				/>
 			</div>
-			<Button type="submit" className="w-full" disabled={pending || !password}>
-				{pending ? <Spinner /> : null}
+			<Button type="submit" className="w-full" disabled={isSubmitting || !password}>
+				{isSubmitting ? <Spinner /> : null}
 				Open the console
 			</Button>
 		</form>

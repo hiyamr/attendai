@@ -1,12 +1,12 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
 
 import { AutoRefresh } from "@/components/app/auto-refresh";
 import { requirePage } from "@/server/context";
-import { AppError } from "@/server/http";
 import { listDevices } from "@/server/services/devices";
 import { getSettings } from "@/server/services/organisation";
 import { getSessionDetail } from "@/server/services/sessions";
+
+import { loadOr404 } from "../../_list/server";
 
 import { SessionView } from "./session-view";
 
@@ -15,13 +15,7 @@ export const metadata: Metadata = { title: "Session" };
 export default async function SessionPage({ params }: { params: Promise<{ id: string }> }) {
 	const ctx = await requirePage("sessions.read");
 	const { id } = await params;
-	let session: Awaited<ReturnType<typeof getSessionDetail>>;
-	try {
-		session = await getSessionDetail(ctx, id);
-	} catch (error) {
-		if (error instanceof AppError && (error.code === "not_found" || error.code === "forbidden")) notFound();
-		throw error;
-	}
+	const session = await loadOr404(getSessionDetail(ctx, id));
 	const [settings, devices] = await Promise.all([getSettings(ctx.organizationId), listDevices(ctx)]);
 
 	return (

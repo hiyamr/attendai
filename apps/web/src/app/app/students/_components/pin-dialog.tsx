@@ -11,12 +11,23 @@ import {
 	DialogTitle,
 } from "@attendai/ui/components/dialog";
 import { Spinner } from "@attendai/ui/components/spinner";
+import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Controller, useForm } from "react-hook-form";
 import { toast } from "sonner";
+import { z } from "zod";
 
 import { FormAlert, TextField } from "@/components/auth/form-bits";
 import { api, errorMessage } from "@/lib/api";
+
+// One message at a time, as before: the match check only runs once the PIN itself is acceptable.
+const schema = z.object({ pin: z.string(), repeat: z.string() }).superRefine(({ pin, repeat }, ctx) => {
+	const problem = validatePin(pin);
+	if (problem) ctx.addIssue({ code: "custom", path: ["pin"], message: problem });
+	else if (pin !== repeat)
+		ctx.addIssue({ code: "custom", path: ["repeat"], message: "The two PINs do not match." });
+});
 
 export function PinDialog({
 	open,
@@ -32,17 +43,16 @@ export function PinDialog({
 	hasPin: boolean;
 }) {
 	const router = useRouter();
-	const [pin, setPin] = useState("");
-	const [repeat, setRepeat] = useState("");
-	const [errors, setErrors] = useState<{ pin?: string; repeat?: string }>({});
 	const [failure, setFailure] = useState<string | null>(null);
-	const [pending, setPending] = useState(false);
+	const form = useForm<z.infer<typeof schema>>({
+		resolver: zodResolver(schema),
+		defaultValues: { pin: "", repeat: "" },
+	});
+	const { errors, isSubmitting: pending } = form.formState;
 
 	function reset(next: boolean) {
 		if (!next) {
-			setPin("");
-			setRepeat("");
-			setErrors({});
+			form.reset();
 			setFailure(null);
 		}
 		onOpenChange(next);
@@ -54,16 +64,7 @@ export function PinDialog({
 				<form
 					noValidate
 					className="grid gap-4"
-					onSubmit={async (event) => {
-						event.preventDefault();
-						const problem = validatePin(pin);
-						const next = {
-							pin: problem ?? undefined,
-							repeat: !problem && pin !== repeat ? "The two PINs do not match." : undefined,
-						};
-						setErrors(next);
-						if (next.pin || next.repeat) return;
-						setPending(true);
+					onSubmit={form.handleSubmit(async ({ pin }) => {
 						setFailure(null);
 						try {
 							await api(`/students/${studentId}/pin`, { method: "PUT", json: { pin } });
@@ -72,10 +73,8 @@ export function PinDialog({
 							router.refresh();
 						} catch (caught) {
 							setFailure(errorMessage(caught));
-						} finally {
-							setPending(false);
 						}
-					}}
+					})}
 				>
 					<DialogHeader>
 						<DialogTitle>{hasPin ? `Reset PIN for ${name}` : `Set a PIN for ${name}`}</DialogTitle>
@@ -85,25 +84,37 @@ export function PinDialog({
 						</DialogDescription>
 					</DialogHeader>
 					{failure ? <FormAlert>{failure}</FormAlert> : null}
-					<TextField
-						label="New PIN"
-						type="password"
-						inputMode="numeric"
-						autoComplete="off"
-						maxLength={8}
-						value={pin}
-						onChange={(e) => setPin(e.target.value.replace(/\D/g, ""))}
-						error={errors.pin}
+					<Controller
+						control={form.control}
+						name="pin"
+						render={({ field }) => (
+							<TextField
+								label="New PIN"
+								type="password"
+								inputMode="numeric"
+								autoComplete="off"
+								maxLength={8}
+								{...field}
+								onChange={(e) => field.onChange(e.target.value.replace(/\D/g, ""))}
+								error={errors.pin?.message}
+							/>
+						)}
 					/>
-					<TextField
-						label="Type it again"
-						type="password"
-						inputMode="numeric"
-						autoComplete="off"
-						maxLength={8}
-						value={repeat}
-						onChange={(e) => setRepeat(e.target.value.replace(/\D/g, ""))}
-						error={errors.repeat}
+					<Controller
+						control={form.control}
+						name="repeat"
+						render={({ field }) => (
+							<TextField
+								label="Type it again"
+								type="password"
+								inputMode="numeric"
+								autoComplete="off"
+								maxLength={8}
+								{...field}
+								onChange={(e) => field.onChange(e.target.value.replace(/\D/g, ""))}
+								error={errors.repeat?.message}
+							/>
+						)}
 					/>
 					<DialogFooter>
 						<Button type="button" variant="ghost" onClick={() => reset(false)} disabled={pending}>

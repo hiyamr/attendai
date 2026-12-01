@@ -18,11 +18,13 @@ export class ApiError extends Error {
 	}
 }
 
-export async function api<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
+type RequestOptions = RequestInit & { json?: unknown };
+
+export async function request<T>(url: string, init: RequestOptions = {}): Promise<T> {
 	const { json, headers, ...rest } = init;
 	let response: Response;
 	try {
-		response = await fetch(`/api/v1${path}`, {
+		response = await fetch(url, {
 			...rest,
 			headers: {
 				...(json !== undefined ? { "Content-Type": "application/json" } : {}),
@@ -49,6 +51,10 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 		);
 	}
 	return payload.data;
+}
+
+export function api<T>(path: string, init?: RequestOptions): Promise<T> {
+	return request<T>(`/api/v1${path}`, init);
 }
 
 export function errorMessage(error: unknown): string {
