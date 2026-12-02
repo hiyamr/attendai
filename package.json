@@ -1,29 +1,25 @@
 {
 	"name": "attendai",
 	"private": true,
-	"workspaces": [
-		"apps/*",
-		"packages/*"
-	],
 	"type": "module",
 	"scripts": {
 		"dev": "node scripts/dev.mjs",
 		"build": "turbo run build",
 		"check-types": "turbo run check-types",
 		"dev:web": "pnpm --filter web dev",
-		"db:push": "turbo run db:push -F @attendai/db --",
-		"db:studio": "turbo run db:studio -F @attendai/db --",
-		"db:generate": "turbo run db:generate -F @attendai/db --",
-		"db:migrate": "turbo run db:migrate -F @attendai/db --",
-		"db:start": "turbo run db:start -F @attendai/db --",
-		"db:watch": "turbo run db:watch -F @attendai/db --",
-		"db:stop": "turbo run db:stop -F @attendai/db --",
-		"db:down": "turbo run db:down -F @attendai/db --",
-		"env:generate": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
-		"postinstall": "varlock codegen --path ./apps/web/ && varlock codegen --path ./packages/db/",
+		"db:push": "pnpm -F @attendai/db db:push",
+		"db:studio": "pnpm -F @attendai/db db:studio",
+		"db:generate": "pnpm -F @attendai/db db:generate",
+		"db:migrate": "pnpm -F @attendai/db db:migrate",
+		"db:start": "pnpm -F @attendai/db db:start",
+		"db:watch": "pnpm -F @attendai/db db:watch",
+		"db:stop": "pnpm -F @attendai/db db:stop",
+		"db:down": "pnpm -F @attendai/db db:down",
+		"env:generate": "varlock codegen --path ./apps/web/",
+		"postinstall": "pnpm env:generate",
 		"auth:generate": "cd apps/web && pnpm run auth:generate",
 		"check": "biome check --write .",
-		"db:seed": "turbo run db:seed -F web",
+		"db:seed": "pnpm -F web db:seed",
 		"admin": "pnpm --filter web admin",
 		"test": "turbo run test",
 		"bootstrap": "node scripts/bootstrap.mjs",
@@ -33,9 +29,6 @@
 		"test:py": "pnpm --filter @attendai/vision test",
 		"test:e2e": "pnpm --filter web test:e2e",
 		"models:download": "pnpm --filter @attendai/vision models:download"
-	},
-	"dependencies": {
-		"zod": "catalog:"
 	},
 	"devDependencies": {
 		"@attendai/config": "workspace:*",

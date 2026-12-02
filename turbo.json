@@ -7,54 +7,7 @@
 			"inputs": ["$TURBO_DEFAULT$", ".env*"],
 			"outputs": ["dist/**", ".next/**", "!.next/cache/**"]
 		},
-		"lint": {
-			"dependsOn": ["^lint"]
-		},
-		"check-types": {
-			"dependsOn": ["^check-types"]
-		},
-		"dev": {
-			"cache": false,
-			"persistent": true
-		},
-		"start": {
-			"dependsOn": ["build"],
-			"cache": false,
-			"persistent": true,
-			"passThroughEnv": ["*"]
-		},
-		"db:push": {
-			"cache": false,
-			"interactive": true
-		},
-		"db:generate": {
-			"cache": false,
-			"interactive": true
-		},
-		"db:migrate": {
-			"cache": false,
-			"interactive": true
-		},
-		"db:studio": {
-			"cache": false,
-			"persistent": true
-		},
-		"db:start": {
-			"cache": false
-		},
-		"db:stop": {
-			"cache": false
-		},
-		"db:watch": {
-			"cache": false,
-			"persistent": true
-		},
-		"db:down": {
-			"cache": false
-		},
-		"db:seed": {
-			"cache": false
-		},
+		"check-types": {},
 		"test": {
 			"cache": false
 		}
@@ -71,5 +24,6 @@
 		"VERCEL_URL",
 		"_VARLOCK_ENV_KEY"
 	],
+	"globalPassThroughEnv": ["LOCALAPPDATA"],
 	"globalDependencies": [".env*", "apps/*/.env*", "packages/*/.env*"]
 }

@@ -33,9 +33,6 @@
 		"enabled": true,
 		"rules": {
 			"preset": "recommended",
-			"correctness": {
-				"useExhaustiveDependencies": "info"
-			},
 			"nursery": {
 				"useTailwindSortedClasses": {
 					"level": "warn",

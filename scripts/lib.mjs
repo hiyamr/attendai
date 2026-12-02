@@ -5,7 +5,7 @@ import { homedir, platform } from "node:os";
 import { join, resolve } from "node:path";
 
 export const root = resolve(import.meta.dirname, "..");
-export const isWindows = platform() === "win32";
+const isWindows = platform() === "win32";
 
 const colours = { web: 36, vision: 35, db: 33, setup: 32, warn: 33, error: 31 };
 

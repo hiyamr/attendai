@@ -60,15 +60,13 @@ if (!uv) {
 		"warn",
 		"uv isn't installed, so the attendance service wasn't started. Install it with `winget install astral-sh.uv`.",
 	);
-} else if (!existsSync(join(root, "services", "vision", "models", "face_recognition_sface_2021dec.onnx"))) {
-	log(
-		"warn",
-		"The face models haven't been downloaded. Run `pnpm bootstrap` (or `pnpm models:download`) first.",
-	);
-	children.push(
-		start("vision", uv, ["run", "attendai-vision", "serve"], { cwd: join(root, "services", "vision") }),
-	);
 } else {
+	if (!existsSync(join(root, "services", "vision", "models", "face_recognition_sface_2021dec.onnx"))) {
+		log(
+			"warn",
+			"The face models haven't been downloaded. Run `pnpm bootstrap` (or `pnpm models:download`) first.",
+		);
+	}
 	children.push(
 		start("vision", uv, ["run", "attendai-vision", "serve"], { cwd: join(root, "services", "vision") }),
 	);
