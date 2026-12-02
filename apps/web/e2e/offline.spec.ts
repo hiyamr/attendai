@@ -12,7 +12,7 @@ import {
 } from "@playwright/test";
 
 import { NetProxy } from "./support/net-proxy";
-import { ManagedProcess, repoRoot, runSync, uvPath, waitForUrl } from "./support/processes";
+import { freshDatabase, ManagedProcess, repoRoot, uvPath, waitForUrl } from "./support/processes";
 import { createWorkspace } from "./support/workspace";
 
 /*
@@ -28,8 +28,6 @@ const WEB_PORT = 3101;
 const PROXY_PORT = 3102;
 const WEB_URL = `http://localhost:${WEB_PORT}`;
 const VISION_URL = "http://127.0.0.1:8765";
-const E2E_DB = "attendai_e2e";
-const DATABASE_URL = `postgres://postgres:password@localhost:5432/${E2E_DB}`;
 const webDir = join(repoRoot, "apps", "web");
 const visionDir = join(repoRoot, "services", "vision");
 
@@ -74,27 +72,7 @@ test.beforeAll(async () => {
 	if (!existsSync(join(webDir, ".next", "BUILD_ID"))) {
 		throw new Error("Build the web app first: pnpm --filter web build");
 	}
-	runSync(
-		"docker",
-		[
-			"exec",
-			"attendai-postgres",
-			"psql",
-			"-U",
-			"postgres",
-			"-c",
-			`DROP DATABASE IF EXISTS ${E2E_DB} WITH (FORCE)`,
-		],
-		repoRoot,
-		{},
-	);
-	runSync(
-		"docker",
-		["exec", "attendai-postgres", "psql", "-U", "postgres", "-c", `CREATE DATABASE ${E2E_DB}`],
-		repoRoot,
-		{},
-	);
-	runSync("pnpm", ["--filter", "@attendai/db", "db:migrate"], repoRoot, { DATABASE_URL });
+	const DATABASE_URL = freshDatabase("attendai_e2e");
 
 	profileDir = mkdtempSync(join(tmpdir(), "attendai-kiosk-profile-"));
 	const dataDir = mkdtempSync(join(tmpdir(), "attendai-vision-data-"));
@@ -158,7 +136,7 @@ test("kiosk keeps taking check-ins without a connection and syncs each one exact
 	// doesn't open them.
 	await page.getByRole("button", { name: "Staff" }).click();
 	await expect(page.getByRole("heading", { name: "Staff only" })).toBeVisible();
-	await page.getByLabel("Kiosk ID").fill(workspace.staffCode);
+	await page.getByLabel("Staff ID").fill(workspace.staffCode);
 	await page.getByLabel("Passphrase", { exact: true }).fill("correct horse battery");
 	await page.getByRole("button", { name: "Open staff tools" }).click();
 	await expect(page.getByText("That staff ID and passphrase don't match.")).toBeVisible();

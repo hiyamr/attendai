@@ -75,13 +75,26 @@ export async function waitForUrl(url: string, timeoutMs: number, accept = (statu
 }
 
 export function runSync(command: string, args: string[], cwd: string, env: Record<string, string>) {
-	const result = spawnSync(command, args, {
+	// pnpm is a .cmd shim on Windows, so it needs a shell; one command string avoids Node's DEP0190 warning.
+	const shell = isWindows && command === "pnpm";
+	const result = spawnSync(shell ? [command, ...args].join(" ") : command, shell ? [] : args, {
 		cwd,
 		env: { ...process.env, ...env },
-		shell: isWindows && command === "pnpm",
+		shell,
 		encoding: "utf8",
 	});
 	if (result.status !== 0)
 		throw new Error(`${command} ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`);
 	return result.stdout;
+}
+
+/** Drops and recreates a database in the local Postgres container, then applies every migration. */
+export function freshDatabase(name: string): string {
+	const psql = (sql: string) =>
+		runSync("docker", ["exec", "attendai-postgres", "psql", "-U", "postgres", "-c", sql], repoRoot, {});
+	psql(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+	psql(`CREATE DATABASE ${name}`);
+	const url = `postgres://postgres:password@localhost:5432/${name}`;
+	runSync("pnpm", ["--filter", "@attendai/db", "db:migrate"], repoRoot, { DATABASE_URL: url });
+	return url;
 }

@@ -1,9 +1,49 @@
+import { existsSync } from "node:fs";
+import { createServer } from "node:net";
+import { join } from "node:path";
+
 import AxeBuilder from "@axe-core/playwright";
 import { expect, type Page, test } from "@playwright/test";
 
+import { freshDatabase, ManagedProcess, repoRoot, runSync, waitForUrl } from "./support/processes";
+
 /*
- * Runs against the development server (pnpm dev) with seed data loaded (pnpm db:seed).
+ * Starts the production build against its own seeded database (attendai_e2e_app), so the accounts it
+ * creates never reach the development database. Set E2E_BASE_URL to test a running server instead.
+ * It uses :3001 because the build inlines BETTER_AUTH_URL, and sign-in refuses any other origin.
  */
+
+const APP_PORT = 3001;
+const webDir = join(repoRoot, "apps", "web");
+let web: ManagedProcess | null = null;
+
+test.beforeAll(async () => {
+	if (process.env.E2E_BASE_URL) return;
+	test.setTimeout(3 * 60_000);
+	if (!existsSync(join(webDir, ".next", "BUILD_ID"))) {
+		throw new Error("Build the web app first: pnpm --filter web build");
+	}
+	const free = await new Promise<boolean>((resolve) => {
+		const probe = createServer()
+			.once("error", () => resolve(false))
+			.listen(APP_PORT, () => probe.close(() => resolve(true)));
+	});
+	if (!free) throw new Error(`Port ${APP_PORT} is in use. Stop pnpm dev first, or set E2E_BASE_URL.`);
+	const DATABASE_URL = freshDatabase("attendai_e2e_app");
+	runSync("pnpm", ["--filter", "web", "db:seed"], repoRoot, {
+		DATABASE_URL,
+		DEV_SEED_PASSWORD: OWNER.password,
+	});
+	const url = `http://localhost:${APP_PORT}`;
+	web = new ManagedProcess("web", "pnpm", ["exec", "next", "start", "--port", String(APP_PORT)], {
+		cwd: webDir,
+		env: { BETTER_AUTH_URL: url, DATABASE_URL, NODE_ENV: "production" },
+	});
+	web.start();
+	await waitForUrl(`${url}/sign-in`, 90_000, (status) => status === 200);
+});
+
+test.afterAll(() => web?.stop());
 
 const OWNER = {
 	email: "owner@northfield.test",

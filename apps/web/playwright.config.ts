@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// app.flows.spec.ts starts its own server on :3001 unless E2E_BASE_URL is set.
 const appUrl = process.env.E2E_BASE_URL ?? "http://localhost:3001";
 
 export default defineConfig({
