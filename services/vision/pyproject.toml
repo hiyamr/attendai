@@ -2,6 +2,7 @@
 name = "attendai-vision"
 version = "0.1.0"
 description = "Local camera, biometric verification and offline attendance queue for AttendAI kiosks"
+license = "AGPL-3.0-only"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
