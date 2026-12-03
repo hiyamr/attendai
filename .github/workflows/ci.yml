@@ -1,0 +1,135 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  checks:
+    name: Lint and type check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/vision/uv.lock
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --locked
+        working-directory: services/vision
+      # The Next.js config validates its environment when it loads. These values exist only for this run.
+      - name: Generate throwaway configuration
+        run: |
+          node -e '
+            const { generateKeyPairSync, randomBytes } = require("node:crypto");
+            const key = generateKeyPairSync("ed25519").privateKey.export({ format: "der", type: "pkcs8" });
+            console.log(`BETTER_AUTH_SECRET=${randomBytes(32).toString("base64url")}`);
+            console.log(`DEVICE_SIGNING_KEY=${key.toString("base64")}`);
+          ' >> "$GITHUB_ENV"
+      - name: Generate route types
+        run: pnpm --filter web exec next typegen
+      - run: pnpm lint
+      - run: pnpm check-types
+
+  test:
+    name: Unit and integration tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        env:
+          POSTGRES_PASSWORD: password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/vision/uv.lock
+      - run: pnpm install --frozen-lockfile
+      - run: uv sync --locked
+        working-directory: services/vision
+      # Shared logic, web unit and integration tests (against the attendai_test database) and the Python service.
+      - run: pnpm test
+
+  e2e:
+    name: Build and end-to-end tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e # v10.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: services/vision/uv.lock
+      - run: pnpm install --frozen-lockfile
+      # The attendance service keeps its keys in the OS credential store and refuses to run without one.
+      - name: Install a credential store
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends dbus gnome-keyring
+      # The documented setup: generated .env, Python service, verified face models, migrated and seeded database.
+      - run: pnpm bootstrap
+      - run: pnpm build
+      - name: Install Playwright's browser
+        run: pnpm --filter web exec playwright install --with-deps chromium
+      # Each test file starts the production build and the services it needs, on its own seeded database.
+      - name: Run end-to-end tests
+        run: |
+          dbus-run-session -- bash -euo pipefail <<'SCRIPT'
+          printf 'ci-only' | gnome-keyring-daemon --unlock --components=secrets > /dev/null
+          pnpm test:e2e
+          SCRIPT
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
+          if-no-files-found: ignore
