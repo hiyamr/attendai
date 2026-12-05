@@ -42,13 +42,13 @@ A `pre-commit` hook runs Biome on staged files and fixes formatting automaticall
 
 Run these before opening a pull request. CI runs the same checks.
 
-| Command | Covers |
-| --- | --- |
-| `pnpm lint` | Biome for TypeScript, JSON and CSS, and Ruff lint and format checks for Python |
-| `pnpm check-types` | TypeScript and mypy |
-| `pnpm test` | Every package's tests: shared logic, web unit and PostgreSQL integration tests, and the Python service |
-| `pnpm build` | Production build |
-| `pnpm test:e2e` | Playwright end-to-end tests |
+| Command            | Covers                                                                                                 |
+| ------------------ | ------------------------------------------------------------------------------------------------------ |
+| `pnpm lint`        | Biome for TypeScript, JSON and CSS, and Ruff lint and format checks for Python                         |
+| `pnpm check-types` | TypeScript and mypy                                                                                    |
+| `pnpm test`        | Every package's tests: shared logic, web unit and PostgreSQL integration tests, and the Python service |
+| `pnpm build`       | Production build                                                                                       |
+| `pnpm test:e2e`    | Playwright end-to-end tests                                                                            |
 
 `pnpm check` applies Biome's fixes. For Python, `uv run ruff format .` and `uv run ruff check --fix .` in `services/vision` do the same.
 

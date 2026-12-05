@@ -78,12 +78,12 @@ flowchart LR
 
 ## Technology
 
-| | |
-| --- | --- |
-| Web | Next.js 16, React 19, TypeScript, Tailwind CSS 4, shadcn/ui |
-| Data and auth | PostgreSQL, Drizzle ORM, Better Auth |
-| Kiosk service | Python 3.12, FastAPI, OpenCV (YuNet and SFace), SQLite |
-| Tooling | pnpm, Turborepo, Biome, Vitest, Playwright, uv, Ruff, pytest |
+|               |                                                              |
+| ------------- | ------------------------------------------------------------ |
+| Web           | Next.js 16, React 19, TypeScript, Tailwind CSS 4, shadcn/ui  |
+| Data and auth | PostgreSQL, Drizzle ORM, Better Auth                         |
+| Kiosk service | Python 3.12, FastAPI, OpenCV (YuNet and SFace), SQLite       |
+| Tooling       | pnpm, Turborepo, Biome, Vitest, Playwright, uv, Ruff, pytest |
 
 ## Getting started
 
@@ -101,12 +101,12 @@ pnpm dev
 
 The seed creates fictional organisations with these accounts, for local development only. They all use the password `attendai-demo-2026`.
 
-| Account | Role |
-| --- | --- |
+| Account                 | Role                                |
+| ----------------------- | ----------------------------------- |
 | `owner@northfield.test` | Owner of the main demo organisation |
-| `admin@northfield.test` | Administrator |
-| `tutor@northfield.test` | Tutor, limited to their own groups |
-| `owner@riverside.test` | Owner of a separate organisation |
+| `admin@northfield.test` | Administrator                       |
+| `tutor@northfield.test` | Tutor, limited to their own groups  |
+| `owner@riverside.test`  | Owner of a separate organisation    |
 
 To try the kiosk, open **Devices**, choose **Pair a device**, then open [http://localhost:3001/kiosk](http://localhost:3001/kiosk) on the same computer and enter the code. Development emails, such as invitations and consent links, appear at [http://localhost:3001/dev/mail](http://localhost:3001/dev/mail).
 
@@ -115,13 +115,13 @@ To try the kiosk, open **Devices**, choose **Pair a device**, then open [http://
 
 Create `apps/web/.env`. [`apps/web/.env.schema`](apps/web/.env.schema) documents every variable.
 
-| Variable | Notes |
-| --- | --- |
-| `BETTER_AUTH_SECRET` | At least 32 random characters |
-| `BETTER_AUTH_URL` | `http://localhost:3001` in development |
-| `DATABASE_URL` | `postgres://postgres:password@localhost:5432/attendai` matches the bundled database |
-| `DEVICE_SIGNING_KEY` | Ed25519 private key, PKCS#8 DER, base64 encoded |
-| `SMTP_URL` | Optional platform mail server. Organisations can also set their own in Settings |
+| Variable             | Notes                                                                               |
+| -------------------- | ----------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET` | At least 32 random characters                                                       |
+| `BETTER_AUTH_URL`    | `http://localhost:3001` in development                                              |
+| `DATABASE_URL`       | `postgres://postgres:password@localhost:5432/attendai` matches the bundled database |
+| `DEVICE_SIGNING_KEY` | Ed25519 private key, PKCS#8 DER, base64 encoded                                     |
+| `SMTP_URL`           | Optional platform mail server. Organisations can also set their own in Settings     |
 
 Then run each step yourself:
 
@@ -141,15 +141,15 @@ The attendance service reads optional settings from `services/vision/.env`. See 
 
 ## Development
 
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Database, web app and attendance service together |
-| `pnpm lint` | Biome and Ruff |
-| `pnpm check-types` | TypeScript and mypy |
-| `pnpm test` | All unit and integration tests, including the Python service |
-| `pnpm test:e2e` | Playwright end-to-end tests |
-| `pnpm build` | Production build |
-| `pnpm db:generate` | Create a migration after changing the Drizzle schema |
+| Command            | What it does                                                 |
+| ------------------ | ------------------------------------------------------------ |
+| `pnpm dev`         | Database, web app and attendance service together            |
+| `pnpm lint`        | Biome and Ruff                                               |
+| `pnpm check-types` | TypeScript and mypy                                          |
+| `pnpm test`        | All unit and integration tests, including the Python service |
+| `pnpm test:e2e`    | Playwright end-to-end tests                                  |
+| `pnpm build`       | Production build                                             |
+| `pnpm db:generate` | Create a migration after changing the Drizzle schema         |
 
 <details>
 <summary>Repository layout</summary>
