@@ -1,6 +1,6 @@
 # Contributing to AttendAI
 
-Thanks for helping. This guide covers what you need to get a change merged. For what AttendAI is and how it fits together, start with the [README](README.md).
+Thanks for helping. This guide covers what you need to get a change merged. For what AttendAI is and how it fits together, start with the [README](README.md). Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 If you've found a security problem, don't open an issue. Follow [SECURITY.md](SECURITY.md) instead.
 
