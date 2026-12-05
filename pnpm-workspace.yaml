@@ -10,7 +10,7 @@ overrides:
   "@next/env": npm:@varlock/nextjs-integration@2.0.1
 catalog:
   zod: ^4.6.7
-  typescript: ^6.0.3
+  typescript: ^7.0.2
   "@types/node": ^26.6.11
   varlock: 1.25.0
   lucide-react: ^1.83.0
