@@ -35,7 +35,7 @@ Face recognition accuracy and liveness detection are documented limitations rath
 
 ## Supported versions
 
-AttendAI hasn't had a release yet. Fixes are made on the `main` branch.
+Security fixes go into the latest release and the `main` branch. Older releases aren't patched, so upgrade to the latest one.
 
 ## Disclosure
 
