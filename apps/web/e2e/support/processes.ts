@@ -34,6 +34,7 @@ export class ManagedProcess {
 				cwd: this.options.cwd,
 				env: { ...process.env, ...this.options.env },
 				shell: isWindows,
+				detached: !isWindows,
 				stdio: ["ignore", "pipe", "pipe"],
 			},
 		);
@@ -50,7 +51,13 @@ export class ManagedProcess {
 		this.child = null;
 		if (!child || child.exitCode !== null) return;
 		if (isWindows) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
-		else child.kill("SIGKILL");
+		else if (child.pid) {
+			try {
+				process.kill(-child.pid, "SIGKILL");
+			} catch {
+				// The group has already exited.
+			}
+		}
 	}
 
 	tail(lines = 40) {
